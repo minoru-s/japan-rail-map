@@ -79,7 +79,7 @@ export function paintData(net) {
   return {
     walks: net.walks,
     lines: [...net.lines.values()].map(
-      ({ id, name, code, color, kind, operatorName, stations, edges, solidBadge }) => ({
+      ({ id, name, code, color, kind, operatorName, stations, edges, solidBadge, continuation }) => ({
         id,
         name,
         code,
@@ -88,6 +88,7 @@ export function paintData(net) {
         operatorName,
         stations,
         solidBadge,
+        continuation,
         edges: edges.map(({ path, a, b, key, color, code, offset, startStop, endStop, omit }) => ({
           startStop,
           endStop,
@@ -203,9 +204,12 @@ function stationLevels(stations) {
 
 function prepare({ lines, ranked, walks = [] }) {
   const stations = new Map(ranked.map((s) => [s.id, { ...s, y: my(s.lat), lines: [] }]))
-  const geoms = []
+  const geoms = [],
+    tileEdges = new Map()
   let seq = 0
   for (const l of lines) {
+    tileEdges.set(l.id, l.edges)
+    if (l.continuation) tileEdges.set(l.continuation.id, l.edges.slice(l.continuation.offset))
     for (const id of l.stations) stations.get(id).lines.push(l)
     for (const e of l.edges) {
       // seq indexes the original model, including hidden shapes.
@@ -214,6 +218,19 @@ function prepare({ lines, ranked, walks = [] }) {
       e.line = l
       e.geo = prep(displayPath(e))
       geoms.push(e)
+      if (e.key)
+        for (const id of [e.a, e.b]) {
+          const s = stations.get(id)
+          ;(s.approaches ??= []).push(e)
+          const i = e.a === id ? 0 : e.geo.xy.length - 2
+          // Cull by all stop positions, even when the representative station
+          // coordinate is entirely outside the canvas at high zoom.
+          s.reach = Math.max(
+            s.reach || 0,
+            Math.abs(e.geo.xy[i] - s.lon),
+            Math.abs(e.geo.xy[i + 1] - s.y),
+          )
+        }
     }
   }
   for (const [a, b] of walks) {
@@ -228,6 +245,74 @@ function prepare({ lines, ranked, walks = [] }) {
     ranked: stationLevels([...stations.values()]),
     stations,
     geoms,
+    tileEdges,
+  }
+}
+
+// Join nearby stops into a single band. Longer links keep a distinct circle
+// on each track. A minimum spanning tree avoids a web of lines at large hubs.
+function stationLinks(points) {
+  const links = []
+  const reached = [points[0]],
+    remaining = points.slice(1)
+  while (remaining.length) {
+    let from,
+      next,
+      distance = Infinity
+    for (const p of reached)
+      for (const [i, q] of remaining.entries()) {
+        const d = Math.hypot(p[0] - q[0], p[1] - q[1])
+        if (d < distance) {
+          from = p
+          next = i
+          distance = d
+        }
+      }
+    const [to] = remaining.splice(next, 1)
+    reached.push(to)
+    links.push([from, to, distance])
+  }
+  return links
+}
+
+function drawStops(c, points, radius, outline, fill, stroke, mark) {
+  if (mark) {
+    c.fillStyle = '#3478ff35'
+    c.beginPath()
+    for (const [x, y] of points) {
+      c.moveTo(x + 18, y)
+      c.arc(x, y, 18, 0, Math.PI * 2)
+    }
+    c.fill()
+  }
+  if (points.length === 1) {
+    const [[x, y]] = points
+    c.beginPath()
+    c.arc(x, y, radius, 0, Math.PI * 2)
+    c.lineWidth = stroke
+    c.fillStyle = fill
+    c.strokeStyle = outline
+    c.fill()
+    c.stroke()
+    return
+  }
+  const links = stationLinks(points)
+  for (const outer of [true, false]) {
+    c.strokeStyle = c.fillStyle = outer ? outline : fill
+    for (const [[x, y], [u, v], length] of links) {
+      c.beginPath()
+      c.moveTo(x, y)
+      c.lineTo(u, v)
+      c.lineWidth = (length <= 24 ? 2 * radius : 2) + (outer ? 2 : 0)
+      c.stroke()
+    }
+    c.beginPath()
+    const r = radius + (outer ? 1 : 0)
+    for (const [x, y] of points) {
+      c.moveTo(x + r, y)
+      c.arc(x, y, r, 0, Math.PI * 2)
+    }
+    c.fill()
   }
 }
 
@@ -250,7 +335,7 @@ export class MapPainter {
     try {
       const tile = await unpackUrl(this.urls[key])
       for (const [id, i, p] of tile) {
-        const e = this.current.lines.get(id)?.edges[i]
+        const e = this.current.tileEdges.get(id)?.[i]
         if (e && !e.omit) {
           e.overview ??= e.geo
           e.geo = prep(displayPath(e, p))
@@ -352,8 +437,28 @@ export class MapPainter {
       labels = [],
       traces = [],
       tags = []
-    const groups = new Map(),
-      bands = new Map()
+    const groups = new Map()
+    const offsetScale = width * clamp((z - 9) / 2, 0, 1)
+    // Project stops with the same rotation, service offsets and terminal
+    // taper as the rendered polyline, including approaches beyond the frame.
+    const vertex = (e, xy, i, offset) => {
+      let [x, y] = P(xy[i], xy[i + 1])
+      if (offset) {
+        const i0 = Math.max(0, i - 2),
+          i1 = Math.min(xy.length - 2, i + 2)
+        const ux = xy[i1] - xy[i0],
+          uy = xy[i1 + 1] - xy[i0 + 1],
+          d = Math.hypot(ux, uy) * k || 1
+        // Parallel services meet at the terminal marker.
+        let shift = offset
+        if (e.startStop) shift *= Math.min(1, (Math.hypot(xy[i] - xy[0], xy[i + 1] - xy[1]) * k) / 24)
+        if (e.endStop)
+          shift *= Math.min(1, (Math.hypot(xy[i] - xy.at(-2), xy[i + 1] - xy.at(-1)) * k) / 24)
+        x -= (shift * (ux * si + uy * co)) / d
+        y += (shift * (ux * co - uy * si)) / d
+      }
+      return [x, y]
+    }
     for (const e of net.geoms) {
       // At national scale the overview vertices are about one CSS pixel apart.
       const geo = (z <= 7 || coarse) && e.overview ? e.overview : e.geo
@@ -381,7 +486,7 @@ export class MapPainter {
       if (!groups.has(key)) groups.set(key, { ink, thick, order, path: new Path2D() })
       const group = groups.get(key),
         xy = geo.xy,
-        offset = (e.offset || 0) * width * clamp((z - 9) / 2, 0, 1)
+        offset = (e.offset || 0) * offsetScale
       const pts = []
       for (let i = 0; i < xy.length; i += 2) {
         if (
@@ -391,41 +496,12 @@ export class MapPainter {
           !offset
         )
           continue
-        let [x, y] = P(xy[i], xy[i + 1])
-        if (offset) {
-          const i0 = Math.max(0, i - 2),
-            i1 = Math.min(xy.length - 2, i + 2)
-          const ux = xy[i1] - xy[i0],
-            uy = xy[i1 + 1] - xy[i0 + 1],
-            d = Math.hypot(ux, uy) * k || 1
-          // Parallel services meet at the terminal marker.
-          let shift = offset
-          if (e.startStop) shift *= Math.min(1, (Math.hypot(xy[i] - xy[0], xy[i + 1] - xy[1]) * k) / 24)
-          if (e.endStop)
-            shift *= Math.min(1, (Math.hypot(xy[i] - xy.at(-2), xy[i + 1] - xy.at(-1)) * k) / 24)
-          x -= (shift * (ux * si + uy * co)) / d
-          y += (shift * (ux * co - uy * si)) / d
-        }
+        const [x, y] = vertex(e, xy, i, offset)
         if (i === 0) group.path.moveTo(x, y)
         else group.path.lineTo(x, y)
         if (!coarse) pts.push(x, y)
       }
       if (coarse) continue
-      if (z > 10.9 && e.key)
-        for (const [id, i] of [
-          [e.a, 0],
-          [e.b, pts.length - 2],
-        ]) {
-          const s = net.stations.get(id)
-          if (!s) continue
-          const [x, y] = P(s.lon, s.y),
-            dx = pts[i] - x,
-            dy = pts[i + 1] - y
-          if (Math.hypot(dx, dy) < 27) {
-            if (!bands.has(id)) bands.set(id, [])
-            bands.get(id).push([dx, dy])
-          }
-        }
       traces.push([e, pts])
       if (!faded && l.code && z >= 10.9 && pts.length >= 4) {
         const j = Math.floor(pts.length / 4) * 2
@@ -483,10 +559,31 @@ export class MapPainter {
           ...net.ranked.filter((s) => !s.lines.includes(lead)),
         ]
       : net.ranked
+    const positions = new Map()
+    const stopPositions = (s) => {
+      if (positions.has(s)) return positions.get(s)
+      const [x, y] = P(s.lon, s.y)
+      const points = []
+      if (z > 10.9 && s.approaches) {
+        for (const e of s.approaches) {
+          if (!t.kinds.includes(e.line.kind)) continue
+          const xy = e.geo.xy
+          const [u, v] = vertex(e, xy, e.a === s.id ? 0 : xy.length - 2, (e.offset || 0) * offsetScale)
+          if (!points.some(([a, b]) => (a - u) ** 2 + (b - v) ** 2 <= 4)) points.push([u, v])
+        }
+        // Opposite service offsets can be equidistant (e.g. 四ツ谷).
+        // Break subpixel ties by source order to prevent flipping on pan.
+        const distance = ([u, v]) => Math.round(100 * ((x - u) ** 2 + (y - v) ** 2))
+        if (points.length > 1) points.sort((a, b) => distance(a) - distance(b))
+      }
+      if (!points.length) points.push([x, y])
+      positions.set(s, points)
+      return points
+    }
     const visible = (s) =>
       s &&
-      Math.abs(s.lon - lon) < rx + 320 / k &&
-      Math.abs(s.y - cy) < ry + 320 / k &&
+      Math.abs(s.lon - lon) < rx + 320 / k + (s.reach || 0) &&
+      Math.abs(s.y - cy) < ry + 320 / k + (s.reach || 0) &&
       s.lines.some((l) => t.kinds.includes(l.kind))
     if (z > 11) {
       // At large hubs draw the shortest connecting set, plus the focused
@@ -496,8 +593,8 @@ export class MapPainter {
         const s = net.stations.get(a),
           d = net.stations.get(b)
         if (!visible(s) || !visible(d)) continue
-        const [x, y] = P(s.lon, s.y),
-          [u, v] = P(d.lon, d.y)
+        const [x, y] = stopPositions(s)[0],
+          [u, v] = stopPositions(d)[0]
         links.push({ s, d, x, y, u, v, length: Math.hypot(x - u, y - v) })
       }
       const parents = new Map()
@@ -526,8 +623,13 @@ export class MapPainter {
     for (const s of list) {
       if (!lead && s !== t.focus && z < s.markerZoom) continue
       if (!visible(s)) continue
-      const [x, y] = P(s.lon, s.y)
-      if (x < -pad - 216 || x > w + pad + 216 || y < -pad - 96 || y > h + pad + 96) continue
+      const points = stopPositions(s)
+      if (
+        !points.some(
+          ([x, y]) => x >= -pad - 216 && x <= w + pad + 216 && y >= -pad - 96 && y <= h + pad + 96,
+        )
+      )
+        continue
       const active = s === t.focus || s.lines.includes(lead)
       if (lead && !active && (z < s.markerZoom || z < 11.3)) continue
       if (
@@ -539,63 +641,50 @@ export class MapPainter {
         s.id !== lead.stations.at(-1)
       )
         continue
-      if (z > 8) centers.add(cellAt(x, y))
-      candidates.push({ x, y, s, active })
+      if (z > 8) for (const [x, y] of points) centers.add(cellAt(x, y))
+      candidates.push({ points, s, active, anchor: 0 })
+      // At street scale the primary name can be a whole screen away.
+      // Repeat it on distant platforms using map distances, never viewport edges.
+      if (points.length > 1) {
+        const named = [points[0]]
+        for (let i = 1; i < points.length; i++) {
+          const [x, y] = points[i]
+          if (named.some(([u, v]) => Math.hypot(x - u, y - v) < 180)) continue
+          named.push(points[i])
+          candidates.push({ points, s, active, anchor: i })
+        }
+      }
     }
-    for (const { x, y, s, active } of candidates) {
+    for (const { points, s, active, anchor } of candidates) {
+      const [x, y] = points[anchor]
+      const labelKey = anchor ? s.id + '/' + anchor : s
       const hot = s.weight > 2 || active,
         major = s.weight > 10,
         visit = t.riding && t.visits.has(s.id)
       const radius = clamp((z - 8) * 0.6, 1.45, 4) + (hot ? 1 : 0)
       const faded = !!lead && !active
-      const entry = entries.get(s)
+      const entry = entries.get(labelKey)
       if (entry === false) continue
-      if (
-        !entry &&
-        !major &&
-        !active &&
-        !(z > 11 && (s.terminal || s.peers)) &&
-        occupied.has(cellAt(x, y))
-      ) {
-        entries.set(s, false)
+      if (!entry && !major && !active && z <= 10.9 && occupied.has(cellAt(x, y))) {
+        entries.set(labelKey, false)
         continue
       }
-      let dx = 0,
-        dy = 0
-      if (z > 10.9)
-        for (const [u, v] of bands.get(s.id) || [])
-          if (Math.hypot(u, v) > Math.hypot(dx, dy)) {
-            dx = u
-            dy = v
-          }
       const mark = t.focus === s
-      // Preserve reservations outside the raster but skip their paint work.
-      if (x >= -pad - 34 && x <= w + pad + 34 && y >= -pad - 34 && y <= h + pad + 34) {
-        if (mark) {
-          c.fillStyle = '#3478ff35'
-          c.beginPath()
-          c.arc(x, y, 18, 0, 7)
-          c.fill()
-        }
-        c.beginPath()
-        if (Math.hypot(dx, dy) > 3 && s.lines.length > 1) {
-          c.moveTo(x - dx * 0.64, y - dy * 0.64)
-          c.lineTo(x + dx, y + dy)
-          c.lineWidth = radius * 2 + 2
-          c.strokeStyle = faded ? color.muted : color.ink
-          c.stroke()
-          c.lineWidth = radius * 2
-          c.strokeStyle = visit ? '#ffd152' : color.halo
-          c.stroke()
-        } else {
-          c.arc(x, y, radius, 0, 7)
-          c.lineWidth = hot ? 1.6 : 1.05
-          c.fillStyle = visit ? '#ffd152' : color.halo
-          c.strokeStyle = mark ? '#165ae7' : faded ? color.muted : color.ink
-          c.fill()
-          c.stroke()
-        }
-        stops.push([x, y, s])
+      if (
+        !anchor &&
+        (points.length > 1 ||
+          (x >= -pad - 34 && x <= w + pad + 34 && y >= -pad - 34 && y <= h + pad + 34))
+      ) {
+        drawStops(
+          c,
+          points,
+          radius,
+          mark ? '#165ae7' : faded ? color.muted : color.ink,
+          visit ? '#ffd152' : color.halo,
+          hot ? 1.6 : 1.05,
+          mark,
+        )
+        for (const [u, v] of points) stops.push([u, v, s])
       }
       if (faded && z < 12.5) continue
       if (!active && z < s.labelZoom) continue
@@ -624,10 +713,11 @@ export class MapPainter {
         const options = active && z < 11.5 ? [...vertical, ...side] : [...side, ...vertical]
         options.push([gap, -gap - th], [-gap - tw, gap])
         if (z >= 11.3) options.push([-gap - tw, -gap - th], [gap, gap])
-        if (z > 11 && s.peers) {
+        if (points.length > 1 || (z > 11 && s.peers)) {
           // Prefer the side away from the walking link, independent of pan.
           const priority = ([u, v]) =>
-            s.peers.some((peer) => {
+            points.some(([a, b]) => (a - x) * (u + tw / 2) + (b - y) * (v + th / 2) > 0) ||
+            !!s.peers?.some((peer) => {
               const x = peer.lon - s.lon,
                 y = peer.y - s.y
               return (x * co - y * si) * (u + tw / 2) + (x * si + y * co) * (v + th / 2) > 0
@@ -636,14 +726,16 @@ export class MapPainter {
         }
         placement = { offset: null }
         for (const [u, v] of options) {
-          if (reserve(x + u, y + v, x + u + tw, y + v + th, true, (major || mark) && !faded)) {
+          if (
+            reserve(x + u, y + v, x + u + tw, y + v + th, true, z <= 10.9 && (major || mark) && !faded)
+          ) {
             placement = { offset: [u, v], tw, th }
             break
           }
         }
         // Keep negative decisions too. A missing neighbor must never make a
         // label jump to another side of a station on a later redraw.
-        entries.set(s, placement)
+        entries.set(labelKey, placement)
       }
       if (!placement.offset) continue
       const {

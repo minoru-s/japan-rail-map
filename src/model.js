@@ -1,6 +1,6 @@
 import { setTrackLimits } from './geometry.js'
 import { walkingLinks } from './transfers.js'
-import { applyBranding } from './branding.js'
+import { applyBranding, passengerLines } from './branding.js'
 
 export const kinds = ['JR', '私鉄', '公営', 'その他']
 export const clamp = (x, a, b) => Math.min(b, Math.max(a, x))
@@ -62,20 +62,12 @@ function hubWeight({ name, pref }) {
 }
 export function network(raw) {
   const stations = new Map(raw.stations.map((s) => [s.id, { ...s, lines: [], weight: hubWeight(s) }]))
-  const lines = new Map(),
-    edges = new Map()
+  const edges = new Map()
   for (const line of raw.lines) {
-    lines.set(line.id, line)
     line.stations = [...new Set(line.stations)].filter((id) => stations.has(id))
     line.operatorName = company(line.operator)
     line.adj = new Map()
-    for (const id of line.stations) {
-      const s = stations.get(id)
-      s.lines.push(line)
-      s.weight += line.name.includes('新幹線') ? 4 : 1
-    }
     for (const [i, e] of line.edges.entries()) {
-      e.line = line
       e.index = i
       if (!e.a || !e.b || e.a === e.b || !stations.has(e.a) || !stations.has(e.b)) continue
       e.key = line.id + ':' + [e.a, e.b].sort().join('/')
@@ -93,6 +85,15 @@ export function network(raw) {
     }
     line.keys = [...new Set(line.edges.map((e) => e.key).filter(Boolean))]
     applyBranding(line, stations, routes)
+  }
+  const lines = passengerLines(raw.lines)
+  for (const line of lines.values()) {
+    for (const e of line.edges) e.line = line
+    for (const id of line.stations) {
+      const s = stations.get(id)
+      s.lines.push(line)
+      s.weight += line.name.includes('新幹線') ? 4 : 1
+    }
     setTrackLimits(line, stations)
     line.query = norm([line.name, line.formal, line.operator, line.operatorName, line.code].join(' '))
   }
@@ -163,6 +164,26 @@ export function stats(net, book, kind = '全体', by = 'operatorName') {
     }
   }
   return { group, total, visits: [...all].filter((id) => visits.has(id)).length, stations: all.size }
+}
+// Resolve favorites and log entries saved before the two sections were joined.
+// Coverage is still calculated with the original, unmodified section keys.
+export function reconcileBook(book, net) {
+  const ids = new Map()
+  for (const line of net.lines.values()) if (line.continuation) ids.set(line.continuation.id, line.id)
+  const favorites = book.favorites.map((k) =>
+    k.startsWith('l:') && ids.has(k.slice(2)) ? 'l:' + ids.get(k.slice(2)) : k,
+  )
+  const rides = book.rides.map((r) => {
+    const line = net.lines.get(ids.get(r.line) || r.line)
+    return line &&
+      (r.line !== line.id ||
+        String(line.formal || '')
+          .split('・')
+          .includes(r.name))
+      ? { ...r, line: line.id, name: line.name }
+      : r
+  })
+  return { ...book, favorites: [...new Set(favorites)], rides }
 }
 export function validBook(b) {
   return (

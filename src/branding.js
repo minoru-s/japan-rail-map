@@ -49,11 +49,10 @@ const yoroNumbers = {
 }
 
 export function applyBranding(line, stations, routes) {
-  const name =
-    line.operator === '東京地下鉄' || line.operator === '東京都'
-      ? line.name.replace(/^\d+号線/, '')
-      : line.name
-  const style = styles.get(line.operator + '/' + name)
+  const name = line.operator === '大阪市高速電気軌道' ? line.name.normalize('NFKC') : line.name
+  const style =
+    styles.get(line.operator + '/' + name) || styles.get(line.operator + '/' + passengerName(line))
+  if (line.operator === '大阪市高速電気軌道' && name === '8号線(今里筋線)') line.code ??= 'I'
   if (!style) return
   line.color = style.color
   line.brand = { source: style.source, note: style.note, sections: [] }
@@ -104,4 +103,56 @@ export function stationStyle(line, id) {
   const first = edges[0]
   if (!first?.color || edges.some((e) => e.color !== first.color || e.code !== first.code)) return line
   return { color: first.color, code: first.code || line.code }
+}
+
+// The source combines line numbers and passenger names in several formats.
+// Keep numbered passenger services such as 千葉都市モノレール 1号線 intact.
+const subways = new Set(['名古屋市', '大阪市高速電気軌道', '福岡市', '東京都', '東京地下鉄'])
+function passengerName({ operator, name }) {
+  if (subways.has(operator) && /^\d+号線./.test(name))
+    return name
+      .normalize('NFKC')
+      .replace(/^\d+号線/, '')
+      .replace(/^\((.+)\)$/, '$1')
+  if (operator === '横浜市') {
+    if (name === '1号線' || name === '3号線') return 'ブルーライン'
+    if (name === '4号線') return 'グリーンライン'
+  }
+  if (operator === '広島高速交通' && name === '広島新交通1号線') return 'アストラムライン'
+  return name
+}
+
+// Join only known through services. Keep the original edge keys and tile
+// indices so old ride records and downloaded detail packs continue to work.
+export function passengerLines(sources) {
+  const lines = new Map()
+  for (const source of sources) {
+    const name = passengerName(source)
+    lines.set(source.id, name === source.name ? source : { ...source, name, formal: source.name })
+  }
+  function join(operator, first, second, loop) {
+    const part = (name) => sources.find((l) => l.operator === operator && l.name === name)
+    const a = part(first),
+      b = part(second)
+    if (!a || !b) return
+    const tail = loop ? [...b.stations].reverse() : b.stations
+    if (a.stations.at(-1) !== tail[0] || (loop && a.stations[0] !== tail.at(-1))) return
+    const adj = new Map(a.adj)
+    for (const [id, edges] of b.adj) adj.set(id, [...(adj.get(id) || []), ...edges])
+    lines.set(a.id, {
+      ...lines.get(a.id),
+      formal: first + '・' + second,
+      stations: [...new Set([...a.stations, ...tail])],
+      adj,
+      edges: [...a.edges, ...b.edges],
+      keys: [...a.keys, ...b.keys],
+      continuation: { id: b.id, offset: a.edges.length },
+    })
+    lines.delete(b.id)
+  }
+  // https://map.kotsu.city.nagoya.jp/rp/subway/
+  join('名古屋市', '2号線名城線', '4号線名城線', true)
+  // Before 2025 the atlas still split the Blue Line at 関内.
+  join('横浜市', '1号線', '3号線', false)
+  return lines
 }
