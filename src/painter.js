@@ -1,6 +1,5 @@
 import { joinPaths } from './corridors.js'
-import { displayPath } from './geometry.js'
-import { clamp } from './model.js'
+import { displayPath, clamp } from './geometry.js'
 import { unpackUrl } from './assets.js'
 const R = Math.PI / 180
 export const my = (lat) => -Math.asinh(Math.tan(lat * R)) / R
@@ -80,7 +79,20 @@ export function paintData(net) {
   return {
     walks: net.walks,
     lines: [...net.lines.values()].map(
-      ({ id, name, code, color, kind, operatorName, stations, edges, solidBadge, continuation }) => ({
+      ({
+        id,
+        name,
+        code,
+        color,
+        kind,
+        operatorName,
+        stations,
+        edges,
+        solidBadge,
+        continuation,
+        continuations,
+        splitFrom,
+      }) => ({
         id,
         name,
         code,
@@ -90,9 +102,28 @@ export function paintData(net) {
         stations,
         solidBadge,
         continuation,
+        continuations,
+        splitFrom,
         edges: edges.map(
-          ({ path, a, b, key, color, code, offset, startStop, endStop, omit, via, taper }) => ({
+          ({
+            path,
+            a,
+            b,
+            key,
+            color,
+            code,
+            offset,
+            startStop,
+            endStop,
+            omit,
             via,
+            prefix,
+            taper,
+            index,
+          }) => ({
+            via,
+            prefix,
+            slot: splitFrom && !via ? index : undefined,
             taper,
             startStop,
             endStop,
@@ -231,8 +262,13 @@ function prepare({ lines, ranked, walks = [] }) {
     tileEdges = new Map()
   let seq = 0
   for (const l of lines) {
-    tileEdges.set(l.id, l.edges)
+    if (l.splitFrom) {
+      const slots = tileEdges.get(l.splitFrom) || []
+      for (const e of l.edges) if (e.slot !== undefined) slots[e.slot] = e
+      tileEdges.set(l.splitFrom, slots)
+    } else tileEdges.set(l.id, l.edges)
     if (l.continuation) tileEdges.set(l.continuation.id, l.edges.slice(l.continuation.offset))
+    for (const part of l.continuations || []) tileEdges.set(part.id, l.edges.slice(part.offset))
     for (const id of l.stations) stations.get(id).lines.push(l)
     for (const e of l.edges) {
       // seq indexes the original model, including hidden shapes.
@@ -244,6 +280,7 @@ function prepare({ lines, ranked, walks = [] }) {
       if (e.key)
         for (const id of [e.a, e.b]) {
           const s = stations.get(id)
+          if (!s.lines.includes(l)) continue
           ;(s.approaches ??= []).push(e)
           const i = e.a === id ? 0 : e.geo.xy.length - 2
           // Cull by all stop positions, even when the representative station
@@ -370,9 +407,11 @@ export class MapPainter {
       const changed = new Set()
       for (const [id, i, p] of tile) {
         const e = this.current.tileEdges.get(id)?.[i]
-        if (e && !e.omit) {
-          e.overview ??= e.geo
-          e.geo = trackGeometry(e, p)
+        if (e && (!e.omit || e.dependents)) {
+          if (!e.omit) {
+            e.overview ??= e.geo
+            e.geo = trackGeometry(e, p)
+          }
           if (e.dependents) {
             e.detail = p
             for (const target of e.dependents) changed.add(target)
@@ -381,10 +420,10 @@ export class MapPainter {
       }
       for (const e of changed) {
         e.overview ??= e.geo
-        e.geo = trackGeometry(
-          e,
-          joinPaths(e.parts.map(([part, rev]) => [part.detail || part.path, rev])),
-        )
+        e.geo = trackGeometry(e, [
+          ...(e.prefix || []),
+          ...joinPaths(e.parts.map(([part, rev]) => [part.detail || part.path, rev])),
+        ])
       }
       if (this.net === this.current) this.notify('dirty')
     } catch {
@@ -403,7 +442,10 @@ export class MapPainter {
       focus: net.stations.get(state.focus),
       diff: this.diff,
     }
-    const P = (x, y) => [w / 2 + (x - lon) * co - (y - cy) * si, h / 2 + (x - lon) * si + (y - cy) * co]
+    const P = (x, y) => [
+      w / 2 + (x - lon) * co - (y - cy) * si,
+      h / 2 + (x - lon) * si + (y - cy) * co,
+    ]
     const W = w + 2 * pad,
       H = h + 2 * pad
     const rx = (Math.abs(co) * W + Math.abs(si) * H) / 2 / k / k + 35 / k,
@@ -622,7 +664,12 @@ export class MapPainter {
         for (const e of s.approaches) {
           if (!t.kinds.includes(e.line.kind)) continue
           const xy = e.geo.xy
-          const [u, v] = vertex(e, xy, e.a === s.id ? 0 : xy.length - 2, (e.offset || 0) * offsetScale)
+          const [u, v] = vertex(
+            e,
+            xy,
+            e.a === s.id ? 0 : xy.length - 2,
+            (e.offset || 0) * offsetScale,
+          )
           if (!points.some(([a, b]) => (a - u) ** 2 + (b - v) ** 2 <= 4)) points.push([u, v])
         }
         // Opposite service offsets can be equidistant (e.g. 四ツ谷).
@@ -828,7 +875,14 @@ export class MapPainter {
         placement = { offset: null }
         for (const [u, v] of options) {
           if (
-            reserve(x + u, y + v, x + u + tw, y + v + th, true, z <= 10.9 && (major || mark) && !faded)
+            reserve(
+              x + u,
+              y + v,
+              x + u + tw,
+              y + v + th,
+              true,
+              z <= 10.9 && (major || mark) && !faded,
+            )
           ) {
             placement = { offset: [u, v], tw, th }
             break
@@ -908,7 +962,8 @@ export class MapPainter {
       // Prefer an unobstructed line label beside the badge. Station names win conflicts.
       if (z >= 11.2) {
         c.font = '700 12px ' + font
-        const name = (l.operatorName.startsWith('JR') && !l.name.startsWith('JR') ? 'JR' : '') + l.name
+        const name =
+          (l.operatorName.startsWith('JR') && !l.name.startsWith('JR') ? 'JR' : '') + l.name
         const tw = c.measureText(name).width
         for (const tx of [x + 21 + tw / 2, x - 21 - tw / 2]) {
           if (!reserve(tx - tw / 2, y - 8, tx + tw / 2, y + 8)) continue

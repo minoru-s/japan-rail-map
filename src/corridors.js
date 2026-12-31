@@ -11,7 +11,106 @@ export function joinPaths(parts) {
   return path
 }
 
-export function throughServices(lines, stations, edges) {
+// Keep the edge keys used by saved rides and the original array offsets
+// used by offline detail tiles, even where passenger and legal lines differ.
+export function connectGuides(lines, edges) {
+  function combine(id, parts) {
+    const main = lines.get(id)
+    const sources = parts.map(([key]) => lines.get(key))
+    if (!main || sources.some((l) => !l || l.operator !== main.operator)) return
+    const line = {
+      ...main,
+      adj: new Map(),
+      edges: [...main.edges],
+      stations: [],
+      keys: [],
+      continuations: [],
+      numbers: {},
+      links: {},
+      formal: [...new Set(sources.map((l) => l.atlasName))].join('・'),
+    }
+    for (const [i, l] of sources.entries()) {
+      const rev = parts[i][1]
+      line.stations.push(...(rev ? [...l.stations].reverse() : l.stations))
+      line.keys.push(...(rev ? [...l.keys].reverse() : l.keys))
+      Object.assign(line.numbers, l.numbers)
+      Object.assign(line.links, l.links)
+      for (const [sid, list] of l.adj) line.adj.set(sid, [...(line.adj.get(sid) || []), ...list])
+      if (l !== main) {
+        line.continuations.push({ id: l.id, offset: line.edges.length })
+        line.edges.push(...l.edges)
+        lines.delete(l.id)
+      }
+    }
+    line.stations = [...new Set(line.stations)]
+    lines.set(id, line)
+    return line
+  }
+  // 三陸鉄道 盛〜釜石〜宮古〜久慈 and 万葉線 高岡駅〜六渡寺〜越ノ潟
+  combine('l258fa3f0', [['lfb38716f'], ['l258fa3f0'], ['l66379019']])
+  combine('l732999af', [['l732999af'], ['l80327a1c', true]])
+
+  // Make an interval from real but previously unassigned approach tracks.
+  // A prefix (when present) is the section up to the junction from the
+  // detailed atlas; the neighbouring line continues past the junction.
+  function bridge(line, a, b, via, prefix) {
+    const paths = via.map(([id, i, rev]) => {
+      const offset = line.continuations?.find((x) => x.id === id)?.offset || 0
+      return [line.edges[offset + i], rev]
+    })
+    if (!paths.every(([e]) => e && !e.key)) throw Error('Station approach changed: ' + line.id)
+    for (const [e] of paths) e.replaced = true
+    const path = [...(prefix || []), ...joinPaths(paths.map(([e, rev]) => [e.path, rev]))]
+    const key = line.id + ':' + [a, b].sort().join('/')
+    const e = { a, b, key, via, prefix, path, index: line.edges.length }
+    line.keys.unshift(key)
+    line.edges.push(e)
+    edges.set(key, e)
+    for (const id of [a, b]) line.adj.set(id, [...(line.adj.get(id) || []), e])
+  }
+  const sangi = combine('ld45edee8', [['l7909fd98'], ['ld45edee8']])
+  if (sangi) {
+    bridge(sangi, 's5982', 's5906', [
+      ['l7909fd98', 2, false],
+      ['l7909fd98', 1, true],
+      ['l7909fd98', 0, true],
+      ['ld45edee8', 13, true],
+      ['ld45edee8', 14, true],
+    ])
+    sangi.pivot = 's5906'
+  }
+
+  const inuyama = lines.get('lb5aaf0c8')
+  if (inuyama && inuyama.stations[0] === 's5344') {
+    const l = {
+      ...inuyama,
+      stations: ['s5393', ...inuyama.stations],
+      adj: new Map(inuyama.adj),
+      keys: [...inuyama.keys],
+      edges: [...inuyama.edges],
+    }
+    // 東枇杷島–枇杷島分岐点: first part of 名古屋本線 detail tile edge 37.
+    bridge(
+      l,
+      's5393',
+      's5344',
+      [
+        [l.id, 19, true],
+        [l.id, 17, true],
+        [l.id, 20, true],
+      ],
+      [
+        136.87032, 35.18994, 136.87076, 35.19091, 136.87098, 35.19163, 136.871, 35.19195, 136.87089,
+        35.19253, 136.87064, 35.19294, 136.86959, 35.19372,
+      ],
+    )
+    // The other arm leads back toward 西枇杷島, not a passenger stop on this service.
+    l.edges[18].replaced = true
+    lines.set(l.id, l)
+  }
+}
+
+export function throughServices(lines, stations, edges, current = false) {
   // A group is one passenger interval. Interior IDs provide geometry only.
   // Use the same operator's published distances on the same physical section.
   function extend(target, donor, groups, before, duplicate) {
@@ -43,7 +142,14 @@ export function throughServices(lines, stations, edges) {
         const km = edges.get(shape.key)?.km
         distance += km ? Math.round(km * 10) : NaN
       }
-      const e = { a, b, key, path: joinPaths(parts), via, index: original.edges.length + extra.length }
+      const e = {
+        a,
+        b,
+        key,
+        path: joinPaths(parts),
+        via,
+        index: original.edges.length + extra.length,
+      }
       if (distance > 0) e.km = distance / 10
       extra.push(e)
     }
@@ -74,7 +180,12 @@ export function throughServices(lines, stations, edges) {
   // 京都線 大阪梅田–十三 (no platform at 中津).
   extend('lea2e37fa', 'lfa969916', [['s7048', 's7026', 's6967']], true)
   // 東急 田園調布–日吉 and 二子玉川–溝の口 (OM15–OM16).
-  extend('l9bed9bc9', 'l38e6e5e3', local('s4245', 's4261', 's4287', 's4297', 's4322', 's4351'), false)
+  extend(
+    'l9bed9bc9',
+    'l38e6e5e3',
+    local('s4245', 's4261', 's4287', 's4297', 's4322', 's4351'),
+    false,
+  )
   extend('l4f6f1470', 'lb3ba4d30', [['s4177', 's4198', 's4230', 's4238']], false)
   // 近鉄奈良線 A03–A06 uses the underground approach to 上本町.
   extend('l2c6e30d7', 'l7833e499', local('s7323', 's7330', 's7342', 's7347'), true, { s7323: 1 })
@@ -89,6 +200,42 @@ export function throughServices(lines, stations, edges) {
   if (f) {
     f.numbers = { ...f.numbers }
     f.stations.slice(0, 5).forEach((id, i) => (f.numbers[id] = 'F0' + (i + 1)))
+  }
+  if (!current) return
+  function supplement(target, donor, ids, before) {
+    const line = extend(target, donor, local(...ids), before)
+    if (!line) return
+    line.sharedApproach = before ? ids.slice(0, -1) : ids.slice(1)
+    for (const id of ids) {
+      const source = lines.get(donor)
+      if (source.numbers[id]) line.numbers[id] ??= source.numbers[id]
+      if (source.links[id]) line.links[id] ??= source.links[id]
+    }
+    return line
+  }
+  const takarazuka = supplement('jr-takarazuka', 'jr-kobe', ['s7068', 's7009', 's6918'], true)
+  if (takarazuka) Object.assign(takarazuka.numbers, { s7068: 'JR-G47', s7009: 'JR-G48' })
+  // Meitetsu's station lists include the shared approaches to the terminals.
+  supplement('lb5aaf0c8', 'lc1ebe155', ['s5457', 's5407', 's5393'], true)
+  supplement('l9721c360', 'lb5aaf0c8', ['s4888', 's4859', 's4838'], true)
+  supplement('le28c1a8e', 'lbd774ec3', ['s5698', 's5733'], false)
+
+  // Both approaches to 岸里玉出 belong to the 高野線 group. Preserve the
+  // 汐見橋 branch and the original ride keys on the 南海線 through tracks.
+  const koya = lines.get('l5af6b9d7'),
+    nankai = lines.get('l16227e20')
+  if (koya?.stations[5] === 's7517' && nankai?.stations[5] === 's7517') {
+    const approach = nankai.stations.slice(0, 6)
+    lines.set(koya.id, { ...koya, stations: koya.stations.slice(5) })
+    const joined = supplement(koya.id, nankai.id, approach, true)
+    if (!joined) return lines.set(koya.id, koya)
+    joined.branchAt = joined.stations.length
+    joined.stations.push(...koya.stations.slice(0, 5))
+    for (const id of ['s7402', 's7452']) {
+      nankai.stations = nankai.stations.filter((s) => s !== id)
+      delete nankai.numbers[id]
+      delete nankai.links[id]
+    }
   }
 }
 
@@ -113,6 +260,14 @@ export function separateServices(lines) {
   function pair(one, two, ...ids) {
     track(one, -0.62, ...ids)
     track(two, 0.62, ...ids)
+  }
+  if (lines.has('jr-takarazuka')) pair('jr-kobe', 'jr-takarazuka', 's7068', 's7009', 's6918')
+  if (lines.get('l5af6b9d7')?.branchAt)
+    pair('l16227e20', 'l5af6b9d7', 's7356', 's7402', 's7423', 's7452', 's7483', 's7517')
+  if (lines.get('lb5aaf0c8')?.pivot) {
+    pair('lc1ebe155', 'lb5aaf0c8', 's5457', 's5407', 's5393')
+    pair('lb5aaf0c8', 'l9721c360', 's4888', 's4859', 's4838')
+    pair('le28c1a8e', 'lbd774ec3', 's5698', 's5733')
   }
   // 名城線 and the elevated ゆとりーとライン have separate 矢田 stops.
   track('l9ce3ae91', -0.72, 's5387', 's5392', 's5397')

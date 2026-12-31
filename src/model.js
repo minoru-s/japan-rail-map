@@ -1,10 +1,11 @@
-import { throughServices, separateServices } from './corridors.js'
+import { attachGuides, guideDate, regionalServices } from './official.js'
+import { connectGuides, throughServices, separateServices } from './corridors.js'
 import { setTrackLimits } from './geometry.js'
 import { walkingLinks } from './transfers.js'
 import { applyBranding, passengerLines } from './branding.js'
 
 export const kinds = ['JR', '私鉄', '公営', 'その他']
-export const clamp = (x, a, b) => Math.min(b, Math.max(a, x))
+export { clamp } from './geometry.js'
 export const esc = (x) =>
   String(x ?? '').replace(
     /[&<>"']/g,
@@ -57,12 +58,15 @@ const hubPrefectures = new Map(
   }),
 )
 function hubWeight({ name, pref }) {
-  return stationPriority.has(name) && (!hubPrefectures.has(name) || hubPrefectures.get(name) === pref)
+  return stationPriority.has(name) &&
+    (!hubPrefectures.has(name) || hubPrefectures.get(name) === pref)
     ? 12
     : 0
 }
 export function network(raw) {
-  const stations = new Map(raw.stations.map((s) => [s.id, { ...s, lines: [], weight: hubWeight(s) }]))
+  const stations = new Map(
+    raw.stations.map((s) => [s.id, { ...s, lines: [], weight: hubWeight(s) }]),
+  )
   const edges = new Map()
   for (const line of raw.lines) {
     line.stations = [...new Set(line.stations)].filter((id) => stations.has(id))
@@ -88,17 +92,27 @@ export function network(raw) {
     applyBranding(line, stations, routes)
   }
   const lines = passengerLines(raw.lines)
-  throughServices(lines, stations, edges)
+  const current = raw.date === guideDate
+  if (current) {
+    attachGuides(lines, stations)
+    connectGuides(lines, edges)
+    regionalServices(lines, routes)
+  }
+  throughServices(lines, stations, edges, current)
   for (const line of lines.values()) {
     if (line.pivot && line.operator === '近畿日本鉄道') applyBranding(line, stations, routes)
     for (const e of line.edges) e.line = line
     for (const id of line.stations) {
       const s = stations.get(id)
+      // Shared approaches do not make a second interchange (名鉄名古屋).
+      // Keep the weight of independent branches even with a shared number (犬山).
+      if (!line.sharedApproach?.includes(id)) s.weight += line.name.includes('新幹線') ? 4 : 1
       s.lines.push(line)
-      s.weight += line.name.includes('新幹線') ? 4 : 1
     }
     setTrackLimits(line, stations)
-    line.query = norm([line.name, line.formal, line.operator, line.operatorName, line.code].join(' '))
+    line.query = norm(
+      [line.name, line.formal, line.operator, line.operatorName, line.code].join(' '),
+    )
   }
   separateServices(lines)
   const ranked = [...stations.values()].sort((a, b) => b.weight - a.weight)
@@ -167,13 +181,21 @@ export function stats(net, book, kind = '全体', by = 'operatorName') {
       add(group.get(name), e, e.km > 0)
     }
   }
-  return { group, total, visits: [...all].filter((id) => visits.has(id)).length, stations: all.size }
+  return {
+    group,
+    total,
+    visits: [...all].filter((id) => visits.has(id)).length,
+    stations: all.size,
+  }
 }
 // Resolve favorites and log entries saved before the two sections were joined.
 // Coverage is still calculated with the original, unmodified section keys.
 export function reconcileBook(book, net) {
   const ids = new Map()
-  for (const line of net.lines.values()) if (line.continuation) ids.set(line.continuation.id, line.id)
+  for (const line of net.lines.values()) {
+    if (line.continuation) ids.set(line.continuation.id, line.id)
+    for (const part of line.continuations || []) ids.set(part.id, line.id)
+  }
   const favorites = book.favorites.map((k) =>
     k.startsWith('l:') && ids.has(k.slice(2)) ? 'l:' + ids.get(k.slice(2)) : k,
   )
@@ -181,6 +203,7 @@ export function reconcileBook(book, net) {
     const line = net.lines.get(ids.get(r.line) || r.line)
     return line &&
       (r.line !== line.id ||
+        (line.atlasName === r.name && line.name !== r.name) ||
         String(line.formal || '')
           .split('・')
           .includes(r.name))
@@ -203,6 +226,8 @@ export function validBook(b) {
         (!r.date || /^\d{4}-\d\d-\d\d$/.test(r.date)),
     ) &&
     [...b.visits, ...b.favorites].every((x) => typeof x === 'string') &&
-    b.places.every((p) => p && typeof p.name === 'string' && [p.lon, p.lat, p.z].every(Number.isFinite))
+    b.places.every(
+      (p) => p && typeof p.name === 'string' && [p.lon, p.lat, p.z].every(Number.isFinite),
+    )
   )
 }

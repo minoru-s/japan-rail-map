@@ -1,5 +1,7 @@
 import { extraTracks, sharedEnds, branchEnds } from './track-limits.js'
 
+export const clamp = (x, a, b) => Math.min(b, Math.max(a, x))
+
 const route = (operator, name) => operator + '/' + name.replace(/^\d+号線/, '')
 // The overview stores coordinates to 4 decimal places. Keep the check just
 // as strict on both ends and only apply it to shapes without a ride key.
@@ -16,7 +18,7 @@ const branches = new Set(
 )
 
 export function setTrackLimits(line, stations) {
-  const key = route(line.operator, line.name)
+  const key = route(line.operator, line.atlasName || line.name)
   function terminal(id, other, x, y) {
     const s = stations.get(id)
     if (!Number.isFinite(s.lon) || !Number.isFinite(s.lat)) return
@@ -35,7 +37,7 @@ export function setTrackLimits(line, stations) {
     const p = e.path
     if (!p?.length) continue
     if (!e.key) {
-      e.omit = omitted.has(key + '/' + signature(p))
+      e.omit = !!e.replaced || omitted.has(key + '/' + signature(p))
       continue
     }
     e.startStop = terminal(e.a, e.b, p[0], p[1])

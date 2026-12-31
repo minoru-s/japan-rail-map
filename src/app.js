@@ -1,8 +1,17 @@
+import { stationResources } from './official.js'
 import { searchNetwork, stationSubtitle } from './search.js'
 import { stationStyle } from './branding.js'
 import { RailMap } from './map.js'
 import { icon } from './icons.js'
-import { loadManifest, unpack, hasFile, catalogFiles, status, saveMap, removeMap } from './assets.js'
+import {
+  loadManifest,
+  unpack,
+  hasFile,
+  catalogFiles,
+  status,
+  saveMap,
+  removeMap,
+} from './assets.js'
 import {
   network,
   covered,
@@ -119,7 +128,13 @@ const badge = (l, id) => {
         numbers.length > 1
           ? l.brand?.sections.find((s) => s.code && text.startsWith(s.code))?.color || color
           : color
-      const shape = !text ? 'dot' : l.solidBadge ? 'solid' : code?.length === 1 ? 'circle' : ''
+      const shape = !text
+        ? 'dot'
+        : l.solidBadge
+          ? 'solid'
+          : code?.length === 1 && text.length <= 3
+            ? 'circle'
+            : ''
       return '<em class="badge ' + shape + '" style="--line:' + ink + '">' + h(text) + '</em>'
     })
     .join('')
@@ -337,12 +352,26 @@ function ensure(l) {
     persistOptions()
   }
 }
+function guideLink(url, title, sub) {
+  if (!/^https?:\/\//.test(url)) return ''
+  const warning = url.startsWith('http:') ? '（HTTP）' : ''
+  return (
+    '<a class="row" target="_blank" rel="noopener noreferrer" href="' +
+    h(url) +
+    '"><span><b>' +
+    h(title) +
+    '</b><small>' +
+    h(sub + warning) +
+    '</small></span><b aria-hidden="true">↗</b></a>'
+  )
+}
 function station(s) {
   if (!s) return
   dismiss()
   pause()
   t.focus = s
   const visit = t.book.visits.includes(s.id)
+  const resources = live() ? stationResources(s) : []
   let html = live()
     ? '<div class="actions">' +
       btn(
@@ -351,6 +380,7 @@ function station(s) {
         visit ? 'primary' : 'action',
         s.id,
       ) +
+      (resources.length ? btn('guide', '公式サイト ↓', 'action') : '') +
       '</div>'
     : ''
   html += s.lines.map((l) => lrow(l, s.id)).join('')
@@ -367,7 +397,9 @@ function station(s) {
             'station',
             x.id,
             x.name,
-            [...new Set(x.lines.map((l) => (x.name === s.name ? l.name : l.operatorName)))].join('・'),
+            [...new Set(x.lines.map((l) => (x.name === s.name ? l.name : l.operatorName)))].join(
+              '・',
+            ),
             icon('pin'),
           ),
         )
@@ -376,26 +408,10 @@ function station(s) {
       '点線は駅同士のつながりを示します。実際の徒歩経路や運賃の扱いは各社の案内をご確認ください。',
     )
   }
-  if (live()) {
-    const urls = []
-    for (const l of s.lines) {
-      let url = ''
-      if (l.operator === '東京地下鉄' && s.slug)
-        url = 'https://www.tokyometro.jp/station/' + s.slug + '/index.html'
-      const jr = { 東京: 1039, 御茶ノ水: 384, 三鷹: 1463, 上野: 204, 水道橋: 891, 中野: 1104 }
-      if (l.operator === '東日本旅客鉄道' && jr[s.name])
-        url = 'https://www.jreast.co.jp/estation/station/info.aspx?StationCD=' + jr[s.name]
-      if (l.operator === '近畿日本鉄道' && s.kintetsuPage)
-        url = 'https://www.kintetsu.co.jp/station/station_info/station' + s.kintetsuPage + '.html'
-      if (url && !urls.includes(url)) {
-        html +=
-          '<a class="row" target="_blank" rel="noopener" href="' +
-          h(url) +
-          '">' +
-          h(l.operatorName) +
-          ' 駅情報（要通信）↗</a>'
-        urls.push(url)
-      }
+  if (resources.length) {
+    html += '<h3 id="official-links" tabindex="-1">公式サイト（要通信）</h3>'
+    for (const { operator, label, url } of resources) {
+      html += guideLink(url, operator, label)
     }
   }
   panel('station', s.name, html, fav('s:' + s.id), '', [s.en, s.pref].filter(Boolean).join(' ・ '))
@@ -412,7 +428,9 @@ function linePanel(l, keep = false) {
   const used = l.keys.filter((k) => t.done.has(k)).length
   const complete = used === l.keys.length && used
   const known = l.keys.map((k) => net.edges.get(k).km).filter((k) => k > 0)
-  const rides = t.book.rides.filter((r) => r.line === l.id)
+  const rides = t.book.rides.filter((r) =>
+    l.splitFrom ? r.keys.some((k) => net.edges.get(k)?.line === l) : r.line === l.id,
+  )
   const first = rides
     .map((r) => r.date)
     .filter(Boolean)
@@ -436,14 +454,20 @@ function linePanel(l, keep = false) {
         (known.length < l.keys.length ? '（一部区間のみ）' : ''),
     )
   if (l.id === 'l9ce3ae91') html += para('高架の専用区間（大曽根〜小幡緑地）を表示しています。')
-  if (l.id === 'lea2e37fa' && l.pivot) html += para('京都線は中津にホームがなく、全列車が通過します。')
+  if (l.id === 'lea2e37fa' && l.pivot)
+    html += para('京都線は中津にホームがなく、全列車が通過します。')
   if (l.id === 'l4f6f1470' && l.pivot)
     html += para(
       '二子新地・高津は田園都市線の駅として表示しています。大井町線の一部の各駅停車も停車します。',
     )
+  if (l.id === 'l16227e20' && live()) html += para('今宮戎・萩ノ茶屋は高野線のみ停車します。')
+  if (l.guide && live())
+    html += guideLink(l.guide, l.operatorName + ' 公式サイト', '路線案内・駅情報（要通信）')
   if (l.formal && String(l.formal) !== l.name)
     html +=
-      '<details class="colors"><summary>原典路線名</summary>' + para(String(l.formal)) + '</details>'
+      '<details class="colors"><summary>原典路線名</summary>' +
+      para(String(l.formal)) +
+      '</details>'
   if (l.brand) {
     const source = (item, title) =>
       '<p><a target="_blank" rel="noopener" href="' +
@@ -463,7 +487,13 @@ function linePanel(l, keep = false) {
     '<h3>駅一覧　' +
     l.stations.length +
     '駅</h3>' +
-    l.stations.map((id) => srow(net.stations.get(id), l)).join('')
+    l.stations
+      .map(
+        (id, i) =>
+          (i === l.branchAt ? '<h3>汐見橋方面（岸里玉出で接続）</h3>' : '') +
+          srow(net.stations.get(id), l),
+      )
+      .join('')
   panel('line', l.name, html, fav('l:' + l.id), '', l.operatorName + (l.code ? '　' + l.code : ''))
   showFlag()
   map.render()
@@ -534,7 +564,9 @@ function record() {
   $('#from').onchange = $('#to').onchange = choicesChanged
 }
 function dateField() {
-  return '<label class="date">乗車日（任意）<input type="date" id="date" max="' + day() + '"></label>'
+  return (
+    '<label class="date">乗車日（任意）<input type="date" id="date" max="' + day() + '"></label>'
+  )
 }
 function paint(all) {
   t.edit = true
@@ -777,7 +809,8 @@ function log() {
             '</div>'
           )
         })
-        .join('') || para('まだ記録がありません。地図で路線を選び「乗車を記録」から追加できます。')) +
+        .join('') ||
+        para('まだ記録がありません。地図で路線を選び「乗車を記録」から追加できます。')) +
       btn('stats', '統計へ'),
   )
 }
@@ -891,7 +924,9 @@ async function offline() {
         (group === 'map' ? '全国の路線図・駅検索' : '年代別データ 2020〜2024') +
         '</b>' +
         para(
-          mb(files.reduce((n, f) => n + f.bytes, 0)) + '　' + (saved ? '保存済み' : '未保存・更新あり'),
+          mb(files.reduce((n, f) => n + f.bytes, 0)) +
+            '　' +
+            (saved ? '保存済み' : '未保存・更新あり'),
         ) +
         (saved
           ? btn('remove', '保存データを削除', 'action', group)
@@ -987,7 +1022,7 @@ function about() {
       para(
         '営業キロ未確認の区間は距離と踏破率の対象外。駅訪問は手動です。個人の記録はこのブラウザ内に保存されます。',
       ) +
-      '<p>路線色は各社の路線記号や公式路線図を参考にしています。PDF・画像からの近似色を含みます。出典のない路線は仮の配色で、過去の地図にも現在の色を使っています。</p>' +
+      '<p>駅番号と公式リンクは確認できた駅に表示します。個別ページがない場合は路線案内を表示します。リンク先は地図の基準日以降の変更を含みます。</p><p>路線色は各社の路線記号や公式路線図を参考にしています。PDF・画像からの近似色を含みます。出典のない路線は仮の配色で、過去の地図にも現在の色を使っています。</p>' +
       '<h3>出典・加工</h3><p>国土交通省 <a href="https://nlftp.mlit.go.jp/ksj/" target="_blank" rel="noopener">国土数値情報</a>（鉄道 N02、行政区域 N03、湖沼 W09、空港 C28）、国土地理院 <a href="https://www.gsi.go.jp/kankyochiri/gm_jpn.html">地球地図日本</a>・<a href="https://maps.gsi.go.jp/development/vt_expt.html">地理院地図Vector</a> を鉄路ノートが加工。鉄道・行政区域は <a href="https://creativecommons.org/licenses/by/4.0/deed.ja">CC BY 4.0</a>。その他は原典ごとの利用条件に従います。</p>' +
       para(
         '都道府県の目安は Natural Earth、駅の英語・読みは Wikidata 等。旅客案内は事業者資料に基づく独自編集。',
@@ -1138,6 +1173,11 @@ const handlers = {
     flip(t.book.favorites, id)
     b.classList.toggle('fav')
     update()
+  },
+  guide: () => {
+    const heading = $('#official-links')
+    heading?.focus({ preventScroll: true })
+    heading?.scrollIntoView({ block: 'start' })
   },
   visit: (id) => {
     flip(t.book.visits, id)
