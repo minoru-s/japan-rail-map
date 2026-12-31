@@ -67,6 +67,11 @@ const t = {
   year: 2025,
   diff: null,
 }
+if (new URLSearchParams(location.search).has('_rail_migrate')) {
+  const clean = new URL(location.href)
+  clean.searchParams.delete('_rail_migrate')
+  history.replaceState(history.state, '', clean)
+}
 const hash = location.hash.slice(1).split(',').map(Number)
 if (hash.length === 3 && hash.every(Number.isFinite))
   t.view = {
@@ -1430,7 +1435,7 @@ addEventListener('pagehide', () => persist('view', t.view))
 async function startApp() {
   if ('serviceWorker' in navigator)
     navigator.serviceWorker
-      .register('./sw.js')
+      .register('./sw.js', { updateViaCache: 'none' })
       .catch(() => toast('オフライン機能を開始できませんでした'))
   try {
     await loadManifest()
