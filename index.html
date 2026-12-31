@@ -18,14 +18,15 @@
     ></canvas>
     <header>
       <button id="search" data-act="search" aria-label="駅・路線・列車を検索">
-        <img src="./icon.svg" width="31" height="31" alt="鉄路ノート" /><span>駅・路線・列車を検索</span
-        ><i data-i="search"></i>
+        <i data-i="search"></i><span>駅・路線・列車を検索</span>
       </button>
       <button data-act="menu" aria-label="メニュー" class="float"><i data-i="menu"></i></button>
     </header>
     <div id="tools">
-      <button data-act="layers" aria-label="表示設定" class="float"><i data-i="layers"></i></button>
-      <button data-act="starred" aria-label="お気に入り" class="float"><i data-i="star"></i></button>
+      <div class="tool-group">
+        <button data-act="layers" aria-label="表示設定"><i data-i="layers"></i></button>
+        <button data-act="starred" aria-label="お気に入り"><i data-i="star"></i></button>
+      </div>
       <button id="north" data-act="north" aria-label="北向きに戻す" class="float" hidden>
         <i data-i="north"></i>
       </button>
@@ -36,8 +37,8 @@
     </div>
     <button data-act="gps" class="float" id="gps" aria-label="現在地を表示"><i data-i="gps"></i></button>
     <div id="scale"></div>
-    <nav id="dock">
-      <button data-act="home" class="active"><i data-i="map"></i>路線図</button>
+    <nav id="dock" aria-label="メイン">
+      <button data-act="home" class="active" aria-current="page"><i data-i="map"></i>路線図</button>
       <button data-act="rides"><i data-i="train"></i>乗りつぶし</button>
       <button data-act="time"><i data-i="time"></i>年代</button>
     </nav>
