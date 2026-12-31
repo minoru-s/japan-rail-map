@@ -44,6 +44,14 @@ def pan_test(page, rotated=False):
       canvas.dispatchEvent(new KeyboardEvent('keydown', {key:'ArrowRight'}))
       RailMap.prototype.move = orig
       await frame()
+      const idle=async()=>{
+        const deadline=performance.now()+5000
+        while(map.frame || map.busy || map.pending || !map.paintOrigin || map.motionFrame) {
+          if(performance.now()>deadline)throw Error('Map renderer did not settle')
+          await frame()
+        }
+      }
+      await idle()
       const initial={...map.state.view}
       if(rotated) {
         map.state.north=false
@@ -52,6 +60,7 @@ def pan_test(page, rotated=False):
         map.render()
       }
       await frame()
+      await idle()
       const anchor=map.world(190,440)
       const view={...map.state.view}
       const draw=map.draw, samples=[], reasons=[]
@@ -89,15 +98,18 @@ def pan_test(page, rotated=False):
         samples.push(cost)
         previous=now;px=x;py=y
       }
+      map.settle()
+      await idle()
       map.draw=draw
       // Hold test-only access until the pointer events and hit test complete.
-      window.testRailMap = {map,initial}
-      return {rotated,frames:samples.length,renderCount,checks,changes,reasons,
+      window.testRailMap = {map,initial,idle}
+      return {rotated,worker:!!map.worker,frames:samples.length,renderCount,checks,changes,reasons,
         jsMs:Math.round(renderMs+samples.reduce((a,b)=>a+b,0))}
     }""", rotated)
     print("Pan regression:", result, flush=True)
     assert result["checks"] > 200 and result["changes"] == 0, result
-    assert 0 < result["renderCount"] <= 5, result
+    assert 0 < result["renderCount"] <= 8, result
+    assert result['worker'] == (os.environ.get('TEST_NO_WORKER') != '1'), result
     # Drive an actual touch drag before tapping the translated station label.
     session = page.context.new_cdp_session(page)
     try:
@@ -112,15 +124,62 @@ def pan_test(page, rotated=False):
     tap_label(page, after_drag=True)
     pinch_test(page, rotated)
     tap_label(page)
+    if not rotated and result["worker"]:
+        large_motion_test(page)
     page.evaluate("""async () => {
-      const {map,initial}=window.testRailMap
+      const {map,initial,idle}=window.testRailMap
       map.state.north=true
       map.state.english=false
       map.state.view=initial
       map.render()
+      await idle()
       delete window.testRailMap
       await new Promise(resolve=>requestAnimationFrame(resolve))
     }""")
+
+
+def large_motion_test(page):
+    result = page.evaluate("""async () => {
+      const {map:m,idle}=window.testRailMap
+      await idle()
+      const frame=()=>new Promise(requestAnimationFrame)
+      const view={...m.state.view}
+      const anchor=m.world(145,380)
+      const times=[]
+      let last=await frame()
+      const check=async()=>{
+        const time=await frame()
+        times.push(time-last)
+        last=time
+        const r=m.canvas.getBoundingClientRect(), b=m.backdrop.getBoundingClientRect()
+        if([r,b].every(rect=>rect.left>0.5||rect.top>0.5||
+                          rect.right<innerWidth-0.5||rect.bottom<innerHeight-0.5))
+          throw Error('Large motion left the screen uncovered')
+        if(!m.stage.contains(document.elementFromPoint(30,190)))
+          throw Error('Map input surface shrank with the image')
+      }
+      // A rapid reversal and a tenfold reduction without waiting for the worker.
+      for(let i=1;i<=48;i++){
+        const n=Math.min(i,48-i)
+        m.move(anchor,145+n*60,380+n*20,view.z,view.a)
+        await check()
+      }
+      m.settle()
+      await idle()
+      last=await frame()
+      for(let i=1;i<=48;i++){
+        m.move(anchor,145,380,view.z-i/14,view.a)
+        await check()
+      }
+      m.settle()
+      await idle()
+      if(m.preview || m.canvas.width!==m.fullWidth || !m.backdrop.hidden ||
+         Math.abs(m.paintOrigin.z-m.state.view.z)>0.001 || !m.worker)
+        throw Error('Final frame did not settle at full resolution')
+      return {frames:times.length, worstMs:Math.round(Math.max(...times)),
+              over24ms:times.filter(x=>x>24).length}
+    }""")
+    print("Large drag and zoom regression:", result, flush=True)
 
 
 def tap_label(page, after_drag=False):
@@ -146,6 +205,7 @@ def pinch_test(page, rotated):
     page.evaluate("""async () => {
       await new Promise(requestAnimationFrame)
       const test=window.testRailMap, m=test.map
+      await test.idle()
       const anchor=m.world(160,390), initial={...m.state.view}
       test.draw=m.draw
       test.paints=0
@@ -165,7 +225,10 @@ def pinch_test(page, rotated):
         const inverse=matrix.inverse()
         for(const x of [-m.w/2,m.w/2]) for(const y of [-m.h/2,m.h/2]){
           const q=inverse.transformPoint({x,y})
-          if(Math.abs(q.x)>m.canvas.clientWidth/2+1 || Math.abs(q.y)>m.canvas.clientHeight/2+1)
+          if(Math.abs(q.x)<=m.canvas.clientWidth/2+1 && Math.abs(q.y)<=m.canvas.clientHeight/2+1)continue
+          const b=m.backdrop
+          const behind=new DOMMatrix(getComputedStyle(b).transform).inverse().transformPoint({x,y})
+          if(b.hidden || !b.width || Math.abs(behind.x)>b.clientWidth/2 || Math.abs(behind.y)>b.clientHeight/2)
             throw Error('Pinch exposed a blank corner')
         }
       }
@@ -198,6 +261,7 @@ def pinch_test(page, rotated):
     }""", timeout=2000)
     paints = page.evaluate("""async args => {
       const t=window.testRailMap
+      await t.idle()
       await t.check(args)
       t.map.draw=t.draw
       return t.paints
@@ -213,6 +277,8 @@ def smoke(browser, proc):
         has_touch=True, device_scale_factor=2, locale="ja-JP", timezone_id="Asia/Tokyo",
     )
     page = ctx.new_page()
+    if os.environ.get('TEST_NO_WORKER') == '1':
+        page.add_init_script("window.Worker=undefined")
     page.set_default_timeout(10000)
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
@@ -275,9 +341,19 @@ def smoke(browser, proc):
         search("銀座", "銀座", "findStation")
         expect(action("visit")).to_have_text("訪問済み")
         action("close").tap()
+        search("E39", "津", "findStation")
+        expect(page.locator("#sheet .badge.solid").filter(has_text="E39")).to_have_css('background-color','rgb(27, 61, 176)')
+        expect(page.locator('#sheet a[href*="kintetsu.co.jp"]')).to_have_attribute(
+            "href", "https://www.kintetsu.co.jp/station/station_info/station17010.html")
+        action("close").tap()
         search("桑名", "桑名", "findStation")
         action("close").tap()
-        print("PASS: offline reload, search, previous ride and visit", flush=True)
+        search("名古屋線", "名古屋線", "findLine")
+        page.locator("#sheet details.colors summary").tap()
+        expect(page.locator("#sheet details.colors a").first).to_have_attribute(
+            "href", "https://www.kintetsu.co.jp/station/index.html")
+        action("close").tap()
+        print("PASS: offline reload, previous ride, visit, Kintetsu colors, E39 and station link", flush=True)
 
         action("time").tap()
         year = page.locator('#sheet input[type="range"]')
