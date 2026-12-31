@@ -1,3 +1,4 @@
+import { stationStyle } from './branding.js'
 import { RailMap } from './map.js'
 import { icon } from './icons.js'
 import { loadManifest, unpack, hasFile, catalogFiles, status, saveMap, removeMap } from './assets.js'
@@ -106,16 +107,18 @@ const row = (act, id, s, sub = '', ic = '') =>
   )
 const chip = (act, id, s, on) => btn(act, h(s), 'chip' + (on ? ' on' : ''), id)
 const badge = (l, id) => {
-  const text = l.numbers?.[id] || l.code || ''
-  return (
-    '<em class="badge ' +
-    (!text ? 'dot' : l.code?.length === 1 ? 'circle' : '') +
-    '" style="--line:' +
-    l.color +
-    '">' +
-    h(text) +
-    '</em>'
-  )
+  const { color, code } = stationStyle(l, id)
+  const numbers = (l.numbers?.[id] || code || '').split('・')
+  return numbers
+    .map((text) => {
+      const ink =
+        numbers.length > 1
+          ? l.brand?.sections.find((s) => s.code && text.startsWith(s.code))?.color || color
+          : color
+      const shape = !text ? 'dot' : l.solidBadge ? 'solid' : code?.length === 1 ? 'circle' : ''
+      return '<em class="badge ' + shape + '" style="--line:' + ink + '">' + h(text) + '</em>'
+    })
+    .join('')
 }
 const lrow = (l, id) => row('line', l.id, l.name, l.operatorName, badge(l, id))
 const srow = (s, l) =>
@@ -227,6 +230,10 @@ const scaleBar = $('#scale'),
   compass = $('#north')
 let scaleWidth, scaleDistance, compassAngle
 function emit(event, value) {
+  if (event === 'ready') {
+    $('#load').hidden = true
+    return
+  }
   if (event === 'draw') {
     const { k, lat } = value,
       mpp = (111319 * Math.cos((lat * Math.PI) / 180)) / k
@@ -403,8 +410,8 @@ function station(s) {
       const jr = { 東京: 1039, 御茶ノ水: 384, 三鷹: 1463, 上野: 204, 水道橋: 891, 中野: 1104 }
       if (l.operator === '東日本旅客鉄道' && jr[s.name])
         url = 'https://www.jreast.co.jp/estation/station/info.aspx?StationCD=' + jr[s.name]
-      if (l.operator === '近畿日本鉄道' && s.name === '桑名')
-        url = 'https://www.kintetsu.co.jp/soukatsu/kounai/kuwana.html'
+      if (l.operator === '近畿日本鉄道' && s.kintetsuPage)
+        url = 'https://www.kintetsu.co.jp/station/station_info/station' + s.kintetsuPage + '.html'
       if (url && !urls.includes(url)) {
         html +=
           '<a class="row" target="_blank" rel="noopener" href="' +
@@ -454,6 +461,21 @@ function linePanel(l, keep = false) {
         (known.length < l.keys.length ? '（一部区間のみ）' : ''),
     )
   if (l.formal && String(l.formal) !== l.name) html += para('原典路線名　' + l.formal)
+  if (l.brand) {
+    const source = (item, title) =>
+      '<p><a target="_blank" rel="noopener" href="' +
+      h(item.source) +
+      '">' +
+      h(title) +
+      ' ↗</a>　' +
+      h(item.note) +
+      '</p>'
+    html +=
+      '<details class="colors"><summary>路線色の出典</summary>' +
+      source(l.brand, '公式資料（要通信）') +
+      l.brand.sections.map((s) => source(s, s.from + '〜' + s.to)).join('') +
+      '</details>'
+  }
   html +=
     '<h3>駅一覧　' +
     l.stations.length +
@@ -891,6 +913,7 @@ function about() {
       para(
         '営業キロ未確認の区間は距離と踏破率の対象外。駅訪問は手動です。個人の記録はこのブラウザ内に保存されます。',
       ) +
+      '<p>路線色は各社の路線記号や公式路線図を参考にしています。PDF・画像からの近似色を含みます。出典のない路線は仮の配色で、過去の地図にも現在の色を使っています。</p>' +
       '<h3>出典・加工</h3><p>国土交通省 <a href="https://nlftp.mlit.go.jp/ksj/" target="_blank" rel="noopener">国土数値情報</a>（鉄道 N02、行政区域 N03、湖沼 W09、空港 C28）、国土地理院 <a href="https://www.gsi.go.jp/kankyochiri/gm_jpn.html">地球地図日本</a>・<a href="https://maps.gsi.go.jp/development/vt_expt.html">地理院地図Vector</a> を鉄路ノートが加工。鉄道・行政区域は <a href="https://creativecommons.org/licenses/by/4.0/deed.ja">CC BY 4.0</a>。その他は原典ごとの利用条件に従います。</p>' +
       para(
         '都道府県の目安は Natural Earth、駅の英語・読みは Wikidata 等。旅客案内は事業者資料に基づく独自編集。',
@@ -1161,7 +1184,6 @@ async function startApp() {
     net = present = network(raw)
     map = new RailMap($('#map'), t, base, net, emit)
     changeNetwork(net, 2025)
-    $('#load').hidden = true
   } catch (err) {
     console.error(err)
     $('#load p').textContent = '地図を開けませんでした。通信環境を確認して再読み込みしてください。'

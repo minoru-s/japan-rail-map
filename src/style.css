@@ -80,6 +80,7 @@ a {
 [hidden] {
   display: none !important;
 }
+.map-stage,
 #map {
   position: fixed;
   inset: 0;
@@ -89,6 +90,7 @@ a {
   cursor: grab;
   outline: none;
 }
+.map-stage:active,
 #map:active {
   cursor: grabbing;
 }
@@ -430,6 +432,19 @@ h3 {
   color: #1b2a3c;
   border-radius: 6px;
   font-style: normal;
+}
+.badge.solid {
+  color: white;
+  background: var(--line);
+  font-weight: 800;
+}
+.colors {
+  font-size: 13px;
+  margin-top: 12px;
+  color: var(--muted);
+}
+.colors summary {
+  cursor: pointer;
 }
 .badge.circle {
   border-radius: 50%;

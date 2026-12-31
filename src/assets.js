@@ -6,7 +6,17 @@ const cacheName = (group) => 'tetsuro-data-' + group
 export async function unpack(key) {
   const entry = catalog[key]
   if (!entry) throw Error('データがありません')
-  const r = await fetch(entry.url)
+  return unpackUrl(entry.url)
+}
+export function tileUrls() {
+  return Object.fromEntries(
+    Object.entries(catalog)
+      .filter(([key]) => key.startsWith('tile'))
+      .map(([key, entry]) => [key, new URL(entry.url, document.baseURI).href]),
+  )
+}
+export async function unpackUrl(url) {
+  const r = await fetch(url)
   if (!r.ok) throw Error('取得できません')
   return new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).json()
 }
