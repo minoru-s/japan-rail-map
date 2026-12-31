@@ -143,6 +143,8 @@ const shell = fs
 const release = {
   schema: 1,
   version: JSON.parse(fs.readFileSync('package.json', 'utf8')).version,
+  // Include loader-only fixes, including multiple builds on the same day.
+  workerHash: hash(fs.readFileSync('scripts/sw.js')),
   files: Object.fromEntries(shell.sort().map((path) => {
     const body = fs.readFileSync(out + path)
     const file = { hash: createHash('sha256').update(body).digest('hex'), bytes: body.length }
