@@ -1,0 +1,154 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { gunzipSync } from 'node:zlib'
+import { empty, network, reconcileBook, routes, stats } from '../src/model.js'
+import { searchNetwork } from '../src/search.js'
+import { paintData } from '../src/painter.js'
+import { guides } from '../src/official-data.js'
+import { guideDate, stationResources } from '../src/official.js'
+
+const packs = JSON.parse(readFileSync('packs/catalog.json'))
+const load = (k) => JSON.parse(gunzipSync(readFileSync('packs/' + packs[k].url)))
+const atlas = load('atlas')
+const net = network(atlas)
+const lines = [...net.lines.values()]
+const station = (l, name) =>
+  net.stations.get(l.stations.find((id) => net.stations.get(id).name === name))
+const line = (op, name) => lines.find((l) => l.operator === op && l.name === name)
+
+test('全国の収録系統に参照先があり、駅別リンク・番号は当該系統の停車駅に限定される', () => {
+  assert.equal(net.date, guideDate)
+  assert.equal(new Set(lines.map((l) => l.operator)).size, 176)
+  const used = new Set()
+  function check(url) {
+    const u = new URL(url)
+    assert.ok(
+      u.protocol === 'https:' ||
+        (u.protocol === 'http:' &&
+          ['seikan-tunnel-museum.jp', 'www.nagatetsu.co.jp'].includes(u.hostname)),
+      url,
+    )
+    assert.equal(u.username + u.password, '')
+  }
+  for (const l of lines) {
+    const id = l.splitFrom || l.id
+    used.add(id)
+    for (const part of l.continuations || []) used.add(part.id)
+    assert.equal(l.guide, guides[id].source)
+    check(l.guide)
+    assert.ok(guides[id].verified || guides[id].note)
+    if (l.brand) {
+      check(l.brand.source)
+      assert.ok(l.brand.note)
+      assert.match(l.color, /^#[\da-f]{6}$/i)
+    }
+    const unique = new Set()
+    for (const [s, code] of Object.entries(l.numbers)) {
+      assert.ok(l.stations.includes(s))
+      assert.ok(code && !unique.has(code), l.name + ' ' + code)
+      unique.add(code)
+    }
+    for (const [s, url] of Object.entries(l.links)) {
+      assert.ok(l.stations.includes(s))
+      check(url)
+    }
+  }
+  assert.deepEqual(used, new Set(Object.keys(guides)))
+  for (const g of Object.values(guides)) for (const ref of g.extraSources || []) check(ref)
+  let numbered = 0,
+    direct = 0
+  for (const s of net.ranked) {
+    const resources = stationResources(s)
+    assert.ok(resources.length)
+    assert.equal(resources.length, new Set(resources.map((r) => r.url)).size)
+    if (s.lines.some((l) => l.numbers?.[s.id])) numbered++
+    if (resources.some((r) => r.direct)) direct++
+  }
+  assert.ok(numbered >= 5219 && direct >= 8399)
+  assert.ok(lines.filter((l) => l.brand).length >= 539)
+  assert.ok(!JSON.stringify(paintData(net)).includes('https://'))
+})
+
+test('名古屋、東京、北陸、四国の駅番号を検索し、異なる事業者と時刻表を区別する', () => {
+  for (const [op, route, name, code] of [
+    ['名古屋市', '鶴舞線', '鶴舞', 'T10'],
+    ['東海旅客鉄道', '中央線', '鶴舞', 'CF02'],
+    ['名古屋市', '上飯田線', '上飯田', 'K01'],
+    ['名古屋市', '上飯田線', '平安通', 'K02'],
+    ['東京地下鉄', '丸ノ内線', '後楽園', 'M22'],
+    ['東京地下鉄', '南北線', '後楽園', 'N11'],
+    ['名古屋鉄道', '犬山線', '名鉄名古屋', 'NH36'],
+    ['名古屋鉄道', '各務原線', '犬山', 'IY15'],
+    ['名古屋鉄道', '豊田線', '豊田市', 'MY07'],
+    ['北陸鉄道', '浅野川線', '内灘', 'A12'],
+    ['高松琴平電気鉄道', '琴平線', '伏石', 'K04A'],
+    ['高松琴平電気鉄道', '琴平線', '三条', 'K04'],
+  ]) {
+    const l = line(op, route),
+      s = station(l, name)
+    assert.equal(l.numbers[s.id], code, op + route + name)
+    assert.ok(searchNetwork(net, code).includes(s))
+  }
+  const res = (op, route, name) => stationResources(station(line(op, route), name))
+  const korakuen = res('東京地下鉄', '丸ノ内線', '後楽園')
+  assert.equal(korakuen.filter((r) => r.operator === '東京メトロ').length, 1)
+  assert.match(korakuen[0].url, /tokyometro\.jp\/station\/korakuen\//)
+  const tsurumai = res('名古屋市', '鶴舞線', '鶴舞')
+  assert.ok(tsurumai.some((r) => decodeURI(r.url).endsWith('name=鶴舞')))
+  assert.ok(tsurumai.some((r) => r.url.includes('jr-central.co.jp/')))
+  const tokyo = stationResources(station(net.lines.get('jr-jc'), '東京'))
+  assert.ok(tokyo.some((r) => r.url.endsWith('StationCd=1039')))
+  assert.ok(tokyo.some((r) => r.url.endsWith('list1039.html')))
+  assert.ok(
+    res('三岐鉄道', '三岐線', '大矢知').some((r) => !r.direct && r.label.includes('路線案内')),
+  )
+})
+
+test('運行系統の統合・延伸後も旧区間の記録を維持し、途中の通過駅に誤った停車記号を置かない', () => {
+  for (const [id, start, end] of [
+    ['l258fa3f0', '盛', '久慈'],
+    ['l732999af', '高岡駅', '越ノ潟'],
+    ['ld45edee8', '近鉄富田', '西藤原'],
+    ['lb5aaf0c8', '名鉄名古屋', '新鵜沼'],
+    ['l9721c360', '犬山', '名鉄岐阜'],
+    ['le28c1a8e', '赤池', '豊田市'],
+    ['jr-sagano', '京都', '園部'],
+    ['jr-takarazuka', '大阪', '篠山口'],
+    ['jr-kinokuni', '新宮', '和歌山'],
+    ['jr-wadamisaki', '兵庫', '和田岬'],
+  ]) {
+    const l = net.lines.get(id)
+    const path = routes(l, station(l, start).id, station(l, end).id)
+    assert.equal(path.length, 1, l.name)
+    assert.deepEqual(new Set(path[0]), new Set(l.keys))
+    assert.equal(l.stations.length, l.keys.length + 1)
+    assert.ok(searchNetwork(net, l.name).includes(l))
+  }
+  for (const name of ['今宮戎', '萩ノ茶屋']) {
+    const s = station(net.lines.get('l5af6b9d7'), name)
+    assert.deepEqual(
+      s.lines.map((l) => l.name),
+      ['高野線'],
+    )
+    assert.ok(!net.lines.get('l16227e20').stations.includes(s.id))
+  }
+  const old = atlas.lines.find((l) => l.id === 'l66379019')
+  const book = reconcileBook(
+    {
+      ...empty(),
+      favorites: ['l:' + old.id],
+      rides: [{ line: old.id, name: old.name, keys: old.keys, date: '2024-05-01' }],
+    },
+    net,
+  )
+  assert.equal(book.favorites[0], 'l:l258fa3f0')
+  assert.equal(book.rides[0].name, 'リアス線')
+  assert.equal(stats(net, book, '全体', 'line').group.get('l258fa3f0').done, old.keys.length)
+  const keys = lines.flatMap((l) => l.keys)
+  assert.equal(keys.length, net.edges.size)
+  assert.equal(new Set(keys).size, keys.length)
+  for (const l of lines) for (const k of l.keys) assert.equal(net.edges.get(k).line.id, l.id)
+  const oldMap = network(load('y2021'))
+  assert.ok([...oldMap.lines.values()].every((l) => !l.guide && !l.links))
+})

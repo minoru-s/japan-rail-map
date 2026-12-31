@@ -18,8 +18,8 @@ const base = { land: [], water: [], rivers: [] }
 
 test('複数頂点の余分な線を両端で切り、途中のループと元データを残す', () => {
   const path = [
-    139, 35, 139.0002, 35, 139.0006, 35, 139.004, 35, 139.005, 35.01, 139.004, 35, 139.0096, 35, 139.01,
-    35,
+    139, 35, 139.0002, 35, 139.0006, 35, 139.004, 35, 139.005, 35.01, 139.004, 35, 139.0096, 35,
+    139.01, 35,
   ]
   const orig = path.slice()
   const startStop = [139.001, 35],
@@ -121,8 +121,8 @@ test('全国の全系統で広域・詳細ともに終端を駅に合わせ、�
   painter.setData(paintData(net), true)
   const counts = check(net, painter)
   // 金山・大曽根 are through stops on the circular 名城線.
-  // Six additional anchors join old termini to their through services.
-  assert.deepEqual(counts, [1234, 33])
+  // Joined passenger services remove duplicated terminals and add approach anchors.
+  assert.deepEqual(counts, [1235, 38])
   for (const key of Object.keys(catalog).filter((k) => k.startsWith('tile'))) {
     const url = URL.createObjectURL(new Blob([bytes(key)]))
     urls[key] = url
@@ -135,7 +135,7 @@ test('全国の全系統で広域・詳細ともに終端を駅に合わせ、�
   assert.equal(messages.length, Object.keys(urls).length)
   assert.ok(messages.every((type) => type === 'dirty'))
   assert.deepEqual(check(net, painter, true), counts)
-  assert.equal(net.edges.size, 9628)
+  assert.equal(net.edges.size, 9642)
   checkOverlap(painter.net.geoms)
   for (const id of ['s7356', 's7321']) {
     const s = net.stations.get(id)
@@ -166,10 +166,11 @@ test('全国の全系統で広域・詳細ともに終端を駅に合わせ、�
       assert.ok(l.edges.some((e) => e.omit && e.path[0] === 136.8498))
     }
   }
-  for (const name of ['石北線', '三岐線']) {
-    const l = line(name)
-    assert.ok(painter.net.geoms.some((e) => e.line.id === l.id && !e.key))
-  }
+  assert.ok(painter.net.geoms.some((e) => e.line.id === line('石北線').id && !e.key))
+  // What used to be five anonymous shapes now carries the S01–S02 ride key.
+  const sangi = painter.net.geoms.filter((e) => e.line.id === 'ld45edee8')
+  assert.ok(sangi.every((e) => e.key))
+  assert.equal(sangi.find((e) => e.a === 's5982' && e.b === 's5906').parts.length, 5)
   for (const [name, station] of [
     ['池袋線', '飯能'],
     ['江ノ島線', '藤沢'],
@@ -266,6 +267,15 @@ test('全国の全駅間で、回転・拡大後に各路線の両端に駅の�
           [e.a, i],
           [e.b, i + n - 2],
         ]) {
+          // These two internal vertices preserve saved ride keys. Only
+          // the parallel Koya tracks have platforms at these stations.
+          if (e.line.id === 'l16227e20' && ['s7402', 's7452'].includes(id)) {
+            assert.ok(!e.line.stations.includes(id))
+            assert.ok(
+              !markers.get(id).some(([x, y]) => Math.hypot(x - paths[j], y - paths[j + 1]) <= 2.5),
+            )
+            continue
+          }
           assert.ok(
             markers.get(id).some(([x, y]) => Math.hypot(x - paths[j], y - paths[j + 1]) <= 2.5),
             e.line.name + '/' + net.stations.get(id).name,
