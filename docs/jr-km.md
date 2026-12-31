@@ -25,14 +25,18 @@
 - [JR東日本 路線別ご利用状況](https://www.jreast.co.jp/rosen_avr/pdf/rosen02.pdf)、[JR東海 駅数・営業キロ](https://company.jr-central.co.jp/_assets_company/_pdf/ir/library/factsheets/factsheets2026-02-02.pdf)、[JR西日本 営業線区](https://www.westjr.co.jp/company/info/issue/data/pdf/data2026_07.pdf)、[JR北海道 営業エリア](https://www.jrhokkaido.co.jp/corporate/company/com_02.html)と上表の JR 西日本・四国・九州運輸局資料。例として JR京都線 42.8 km、JR神戸線 33.1 + 54.8 km、関西線の名古屋〜亀山 59.9 km、東海道新幹線 552.6 km は区間合計が一致。
 - 北陸新幹線上越妙高〜敦賀は国交省の駅間営業キロ合計 293.6 km を優先。富山〜金沢は新高岡で分けた 18.9 + 39.6 = 58.5 km。JR西日本の集計表では同区間が 58.6 km、上越妙高〜敦賀が 293.7 km と 0.1 km 差がある。
 - 山陽新幹線は JR西日本の新大阪〜岡山 180.3 km、岡山〜広島 161.3 km、広島〜博多 302.4 km、計 644.0 km を採用。[JR旅客営業規則 第69条](https://www.jreast.co.jp/ryokaku/02_hen/03_syo/01_setsu/03.html)で新岩国〜徳山の旅客運賃・料金は岩徳線経由の特例がある。このため新岩国〜徳山は、対応する山陽本線の岩国〜徳山間の累計キロ差 414.9 − 346.1 = 68.8 km を使用。特例の 47.1 km との差は 21.7 km。運賃計算には使用しない。
-- 東海道・山陽・東北・上越・北陸（高崎〜長野）・九州新幹線の駅間は [セイコー WZ790 付属表](https://www.seikowatches.com/latin-es/-/media/Files/Common/Seiko/instructions/Japanese/W/WZ790/WZ790.pdf#page=3) を照合。東海道は[駅間距離表](https://shinkansen-yoyaku.com/shinkansenqa/tickets/distance-validity-period.pdf)も参照。
+- 東海道・山陽・東北・上越・北陸（高崎〜長野）・九州新幹線の駅間は [セイコー WZ790 付属表](https://www.seikowatches.com/id-id/-/media/Files/Common/Seiko/instructions/Japanese/W/WZ790/WZ790.pdf#page=3) を照合。東海道は[駅間距離表](https://shinkansen-yoyaku.com/shinkansenqa/tickets/distance-validity-period.pdf)も参照。
 - 相鉄線直通の[JR東日本公式資料](https://www.jreast.co.jp/press/2018/20190229.pdf)の鶴見〜羽沢横浜国大は 8.8 km。武蔵小杉〜羽沢横浜国大は横須賀線上の武蔵小杉〜鶴見 7.8 km を加えた 16.6 km の暫定値。
 
 - 豊肥本線は補助資料の駅間欄と累計欄の差があったため、原水〜肥後大津は 3.7 km、緒方〜豊後清川は 5.1 km と駅間欄を優先し、[別資料](https://railway.sidearrow.net/line/detail/3258bcaf/)でも差を照合した。大糸線の簗場〜南神城は累計 52.8 − 46.3 = 6.5 km を採用。
 
 ## 暫定値の補助資料
 
-下表は駅間の照合に使用した日本語版ウィキペディアの版別リンク。記事名を開くと履歴から執筆者を確認できる（[CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/deed.ja)）。駅名や営業キロの数値を照合対象とし、地図の運行系統・駅順にもとづく区間に組み替えた。暫定値の一般公開前には原資料と利用条件を再点検する。各距離はこの表の区間ごとの小計であり、運行系統全体の距離と異なる場合がある。
+暫定値4,284区間の内訳は在来線4,203区間と新幹線81区間。新幹線は上記の資料を参照。以下は在来線の暫定値に用いた日本語版ウィキペディアの記事と参照した版の一覧。1つの記事を複数区間で参照しているため、区間別の199行で169版を示している。各距離は表の区間ごとの小計であり、運行系統全体の距離と異なる場合がある。
+
+- **原資料**　日本語版ウィキペディア各記事の執筆者。記事名のリンクは参照版の固定URLで、各記事の「履歴表示」から執筆者を確認できる。
+- **加工**　シンプル路線図が駅名の表記を統一し、累計キロから駅間距離を算出。旅客案内上の系統・駅順に合わせて区間を組み替え、上記の資料と照合して一部を補正した。
+- **利用条件**　日本語版ウィキペディアを基にした当該データとその加工部分を [クリエイティブ・コモンズ 表示–継承 4.0 国際（CC BY-SA 4.0）](https://creativecommons.org/licenses/by-sa/4.0/deed.ja) で提供する。対象は下表に対応する在来線の暫定営業キロのデータ部分に限る。シンプル路線図のプログラムと他の出典の資料にはそれぞれ別の権利がある。再利用時は、記事へのリンク、執筆者、加工の旨、ライセンスを明示し、変更した部分にも同じ条件を適用する。[ウィキメディア財団利用規約 第7条](https://foundation.wikimedia.org/wiki/Policy:Terms_of_Use/ja)も参照。
 
 | 系統 ID | 収録区間 | km | 補助資料 |
 |---|---|---:|---|

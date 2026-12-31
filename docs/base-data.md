@@ -1,16 +1,18 @@
 # 背景地図の出典・再生成
 
-国土交通省「国土数値情報」（行政区域・湖沼・空港）、国土地理院「地球地図日本」「地理院地図Vector」のデータを本アプリ用に加工して作成した。原典の取得日は2026年12月31日。編集・簡略化後の形状や表示名は本アプリの作成者による。
+国土交通省「国土数値情報」（行政区域・湖沼・空港）、国土地理院「地球地図日本」「地理院地図Vector」のデータを本アプリ用に加工して作成した。原典の取得日は2026年12月31日。シンプル路線図が水域の抽出、形状の簡略化、表示名の編集を行った。
 
 | 用途 | 原典 | 利用条件 |
 |---|---|---|
 | 陸地・海岸 | 国土交通省 [行政区域 N03 2025年1月1日版](https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-N03-2025.html) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/deed.ja) |
 | 湖沼・貯水池 | 国土交通省 [湖沼 W09 2005年度版](https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-W09-2005.html) | [国土数値情報利用規約・旧約款準拠版](https://nlftp.mlit.go.jp/ksj/other/agreement_02.html) の「商用可」 |
 | 空港の位置・名称 | 国土交通省 [空港 C28 2021年度版](https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-C28-2021.html) | [同規約](https://nlftp.mlit.go.jp/ksj/other/agreement_02.html) の「商用可」 |
-| 全国の主要河川 | 国土地理院 [地球地図日本・水系第2版](https://www.gsi.go.jp/kankyochiri/gm_jpn.html) | [国土地理院コンテンツ利用規約](https://www.gsi.go.jp/kikakuchousei/kikakuchousei40182.html) |
+| 全国の主要河川 | 国土地理院 [地球地図日本・水系第2版（国土地理院技術資料 D1-No.576）](https://www.gsi.go.jp/kankyochiri/gm_jpn.html) | [国土地理院コンテンツ利用規約](https://www.gsi.go.jp/kikakuchousei/kikakuchousei40182.html) |
 | 都市圏の河川・運河・水域 | 国土地理院 [ベクトルタイル提供実験](https://maps.gsi.go.jp/development/vt_expt.html) の experimental_bvmap、ズーム11の水域 | [国土地理院コンテンツ利用規約](https://www.gsi.go.jp/kikakuchousei/kikakuchousei40182.html) |
 
-再配布時は出典、加工を行った旨と加工者、原典別の利用条件および下記の制約を引き継ぐ。利用条件の詳細は各リンクを参照。国土交通省・国土地理院は本アプリの内容や利用結果を保証しない。
+国土地理院の[測量成果の利用手続](https://www.gsi.go.jp/LAW/2930-index.html)では、技術資料と地理院地図Vector（試験公開）のベクトルタイルが「測量成果に該当しないコンテンツ」に挙げられている。上表の水系データと水域データは国土地理院コンテンツ利用規約に従って加工した。
+
+湖沼・空港は整備時の資料に由来する位置の誤差、時点のずれ、欠落を含み得る。航法、精密な位置の確認、公共測量、証明には使用しないこと。国土数値情報の原資料に関する権利は各権利者に帰属する。国土交通省、国土地理院および原資料の提供者は本アプリの内容や利用結果を保証しない。再配布時は、出典、加工者と加工内容、各原典の利用条件と適用限界を利用者に伝えること。詳細は上表のリンクを参照。
 
 ## 収録範囲と制約
 
