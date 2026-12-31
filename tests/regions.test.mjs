@@ -119,6 +119,27 @@ test('近畿と東海の重複分は一度だけ取得し、地域削除後も�
   assert.deepEqual((await offlineStatus()).history, { selected: false, bytes: size(catalogFiles('history')) })
 })
 
+test('別タブが地図を更新した後は古い画面で保存・削除しても新しいデータを失わない', async (t) => {
+  const { data, caches, requests } = await browser(t)
+  const state = await caches.open('tetsuro-releases-' + baseURI)
+  await state.put('release.json', Response.json({ catalog: data }))
+  await save('東海')
+  const cache = await caches.open('tetsuro-data-map')
+  await cache.delete(data.atlas.url)
+  data.atlas.url = 'data/atlas.9876543210ab.bin'
+  await cache.put(data.atlas.url, new Response('updated'))
+  await state.put('release.json', Response.json({ catalog: data }))
+  requests.length = 0
+  await assert.rejects(save('近畿'), /再読み込み/)
+  await assert.rejects(removeMap('東海'), /再読み込み/)
+  assert.equal(requests.length, 0)
+  assert.equal(await (await cache.match(data.atlas.url)).text(), 'updated')
+  assert.deepEqual(await (await cache.match('offline-regions.json')).json(), ['東海'])
+  await loadManifest()
+  await removeMap('東海')
+  assert.equal(await cache.match(data.atlas.url), undefined)
+})
+
 test('旧版の全国保存から個別保持に移行し、全国版だけを削除できる', async (t) => {
   const { caches, requests } = await browser(t)
   const cache = await caches.open('tetsuro-data-map')
@@ -208,4 +229,20 @@ test('共有URLのナビゲーションだけをホームにまとめ、資料�
   assert.equal(await navigate('?lat=35'), scope + 'index.html')
   assert.equal(await navigate('index.html?z=12'), scope + 'index.html')
   assert.equal(await navigate('sources.txt'), scope + 'sources.txt')
+})
+
+test('同じドメインの別の配信先を保存済みとみなさず、別の配信先の地図を消さない', async (t) => {
+  const { caches } = await browser(t)
+  for (const group of ['map', 'history']) {
+    const c = await caches.open('tetsuro-data-' + group)
+    const other = new URL('/another/' + catalogFiles(group)[0].url, baseURI).href
+    await c.put(other, new Response('other'))
+    assert.equal((await offlineStatus())[group].selected, false)
+    const target = group === 'map' ? '東海' : 'history'
+    await save(target)
+    assert.equal((await c.match(other)).ok, true)
+    await removeMap(target)
+    assert.equal((await c.match(other)).ok, true)
+    assert.equal((await offlineStatus())[target].selected, false)
+  }
 })
