@@ -35,7 +35,8 @@ const waterNames = [
   ['日本海', 134.15, 38.2],
   ['太平洋', 143, 33.5],
 ]
-function prep(arr) {
+const blockSize = 128 // 64 longitude/latitude pairs
+function prep(arr, chunk = false) {
   const xy = new Float64Array(arr.length)
   let x0 = Infinity,
     y0 = Infinity,
@@ -49,7 +50,26 @@ function prep(arr) {
     y0 = Math.min(y0, y)
     y1 = Math.max(y1, y)
   }
-  return { xy, x0, y0, x1, y1 }
+  // Long coastlines can cross the viewport while almost all vertices are
+  // hundreds of kilometres away. Adjacent blocks share their end vertex.
+  const blocks = chunk && xy.length > 4 * blockSize ? [] : null
+  if (blocks) {
+    for (let i = 0; i < xy.length - 2; i += blockSize) {
+      const end = Math.min(i + blockSize, xy.length - 2)
+      let x0 = Infinity,
+        y0 = Infinity,
+        x1 = -Infinity,
+        y1 = -Infinity
+      for (let j = i; j <= end; j += 2) {
+        x0 = Math.min(x0, xy[j])
+        y0 = Math.min(y0, xy[j + 1])
+        x1 = Math.max(x1, xy[j])
+        y1 = Math.max(y1, xy[j + 1])
+      }
+      blocks.push({ x0, y0, x1, y1, end })
+    }
+  }
+  return { xy, x0, y0, x1, y1, blocks }
 }
 const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1])
 const angle = (a, b) => Math.atan2(a[1] - b[1], a[0] - b[0])
@@ -62,7 +82,7 @@ export class RailMap {
     this.notify = notify
     this.tileStatus = new Set()
     this.base = base
-    for (const k of ['land', 'water', 'rivers']) this.base[k] = base[k].map(prep)
+    for (const k of ['land', 'water', 'rivers']) this.base[k] = base[k].map((path) => prep(path, true))
     this.current = net
     this.setData(net)
     new ResizeObserver(() => this.resize()).observe(canvas)
@@ -91,13 +111,18 @@ export class RailMap {
     this.w = width
     this.h = height
     this.dpr = dpr
-    this.pad = clamp(Math.round(Math.min(width, height) * 0.44), 96, 200)
+    this.pad = clamp(Math.round(Math.min(width, height) * 0.64), 96, 268)
     c.style.left = c.style.top = -this.pad + 'px'
     c.style.width = c.style.height = 'calc(100% + ' + this.pad * 2 + 'px)'
     c.style.willChange = 'transform'
-    c.width = Math.round((width + this.pad * 2) * dpr)
-    c.height = Math.round((height + this.pad * 2) * dpr)
+    const W = width + 2 * this.pad,
+      H = height + 2 * this.pad
+    // Bound raster cost on high-density screens without undersampling desktop maps.
+    const density = Math.min(dpr, Math.max(1, Math.sqrt(5e6 / (W * H))))
+    c.width = Math.round(W * density)
+    c.height = Math.round(H * density)
     this.paintOrigin = null
+    this.transform = null
     this.render()
   }
   get scale() {
@@ -109,29 +134,59 @@ export class RailMap {
       dy = (y - this.h / 2) / this.scale
     return [lon + dx * Math.cos(a) + dy * Math.sin(a), my(lat) + dy * Math.cos(a) - dx * Math.sin(a)]
   }
-  move(anchor, x, y, z, a) {
+  move(anchor, targetX, targetY, z, a) {
     const v = this.state.view
     v.z = clamp(z, 3.5, 17.5)
     v.a = this.state.north ? 0 : a
-    const [nx, ny] = this.world(x, y)
+    const [nx, ny] = this.world(targetX, targetY)
     v.lon = clamp(v.lon + anchor[0] - nx, 122, 148)
     v.lat = clamp(latitude(my(v.lat) + anchor[1] - ny), 23, 47)
+    if (!this.paintOrigin) return this.render()
+    this.position()
+    clearTimeout(this.settleTimer)
+    this.settleTimer = setTimeout(() => this.settle(), 140)
+    // Decide whether to repaint after BOTH pointers have moved.
+    if (!this.motionFrame)
+      this.motionFrame = requestAnimationFrame(() => {
+        this.motionFrame = 0
+        if (!this.transform || this.frame) return
+        if (this.needsPaint()) this.draw(true)
+        else this.notify('draw', { k: this.scale, lat: this.state.view.lat })
+      })
+  }
+  position() {
+    // Translate, rotate and scale a single raster about the viewport center.
+    const v = this.state.view,
+      o = this.paintOrigin
+    const scale = 2 ** (v.z - o.z)
+    const c = Math.cos(v.a - o.a) * scale,
+      s = Math.sin(v.a - o.a) * scale
+    const dx = o.lon - v.lon,
+      dy = o.cy - my(v.lat)
+    const u = dx * o.co - dy * o.si,
+      r = dx * o.si + dy * o.co
+    const x = c * u - s * r,
+      y = s * u + c * r
+    this.transform = { c, s, x, y, scale }
+    this.canvas.style.transform = 'matrix(' + [c, s, -s, c, x, y].join(',') + ')'
+  }
+  needsPaint() {
+    const { c, s, x, y, scale } = this.transform
+    // Inverse-transform the viewport to find its farthest corner on each
+    // canvas axis. Refill the margin before exposing an unpainted edge.
+    const hw = this.w / 2,
+      hh = this.h / 2
+    const rx = Math.abs(x * c + y * s) + hw * Math.abs(c) + hh * Math.abs(s)
+    const ry = Math.abs(y * c - x * s) + hh * Math.abs(c) + hw * Math.abs(s)
+    const guard = this.pad * 0.92
+    return scale > 2.15 || rx > (hw + guard) * scale ** 2 || ry > (hh + guard) * scale ** 2
+  }
+  settle() {
+    clearTimeout(this.settleTimer)
+    this.settleTimer = 0
+    const v = this.state.view
     const o = this.paintOrigin
-    if (o && o.z === v.z && o.a === v.a) {
-      const dx = o.lon - v.lon,
-        dy = o.cy - my(v.lat)
-      const x = dx * o.co - dy * o.si,
-        y = dx * o.si + dy * o.co
-      const travel = Math.max(Math.abs(x), Math.abs(y))
-      if (travel < this.pad - 1) {
-        this.shiftX = x
-        this.shiftY = y
-        this.canvas.style.transform = 'translate3d(' + x + 'px,' + y + 'px,0)'
-        this.notify('draw', { k: this.scale, lat: v.lat })
-        if (travel < this.pad * 0.8) return
-      }
-    }
-    this.render()
+    if (this.tileDirty || !o || v.z !== o.z || v.a !== o.a) this.render()
   }
   zoom(d, x = this.w / 2, y = this.h / 2) {
     this.notify('pan')
@@ -196,9 +251,11 @@ export class RailMap {
     }
     el.onpointermove = (e) => {
       if (!ps.has(e.pointerId)) return
-      ps.set(e.pointerId, point(e))
-      if (start && dist(point(e), start) < 6) return
+      const p = point(e)
+      ps.set(e.pointerId, p)
+      if (start && dist(p, start) < 4) return
       start = null
+      lastTap = 0
       clearTimeout(long)
       this.notify('pan')
       const [a, b] = ps.values()
@@ -212,6 +269,7 @@ export class RailMap {
     el.onpointerup = el.onpointercancel = (e) => {
       clearTimeout(long)
       ps.delete(e.pointerId)
+      if (!ps.size) this.settle()
       reset()
       if (e.type === 'pointerup' && start) {
         if (Date.now() - lastTap < 280 && this.lastPoint && dist(this.lastPoint, start) < 20)
@@ -247,13 +305,20 @@ export class RailMap {
   }
   hit(x, y) {
     // Hit boxes use the coordinates of the most recent full paint.
-    x -= this.shiftX || 0
-    y -= this.shiftY || 0
+    const scale = this.transform?.scale ?? 1
+    const tolerance = 13 / scale
+    if (this.transform) {
+      const { c, s, x: tx, y: ty } = this.transform
+      const dx = x - this.w / 2 - tx,
+        dy = y - this.h / 2 - ty
+      x = this.w / 2 + (c * dx + s * dy) / scale ** 2
+      y = this.h / 2 + (c * dy - s * dx) / scale ** 2
+    }
     if (!this.state.edit) {
       for (const [x1, y1, x2, y2, s] of this.labels)
         if (x > x1 && x < x2 && y > y1 && y < y2) return this.notify(s.edges ? 'line' : 'station', s)
       let best = null,
-        r = 13
+        r = tolerance
       for (const [px, py, s] of this.stops) {
         const d = Math.hypot(x - px, y - py)
         if (d < r) {
@@ -273,7 +338,7 @@ export class RailMap {
           v = p[i + 1] - b
         const t = clamp(((x - a) * u + (y - b) * v) / (u * u + v * v || 1), 0, 1)
         const d = Math.hypot(a + t * u - x, b + t * v - y)
-        if (d < 13 && d < (hits.get(e.line.id)?.d ?? Infinity)) hits.set(e.line.id, { e, d })
+        if (d < tolerance && d < (hits.get(e.line.id)?.d ?? Infinity)) hits.set(e.line.id, { e, d })
       }
     }
     const list = [...hits.values()].sort((a, b) => a.d - b.d)
@@ -284,7 +349,7 @@ export class RailMap {
     if (!list.length) return this.notify('empty')
     this.notify(
       'lines',
-      list.filter((h) => h.d <= list[0].d + 4).map((h) => h.e.line),
+      list.filter((h) => h.d <= list[0].d + 4 / scale).map((h) => h.e.line),
     )
   }
   async loadTile(key) {
@@ -294,9 +359,13 @@ export class RailMap {
       const tile = await unpack(key)
       for (const [id, i, p] of tile) {
         const e = this.current.lines.get(id)?.edges[i]
-        if (e) e.geo = prep(p)
+        if (e) {
+          e.overview ??= e.geo
+          e.geo = prep(p)
+        }
       }
-      this.render()
+      this.tileDirty = true
+      if (!this.settleTimer) this.render()
     } catch {
       this.notify('missing')
       setTimeout(() => this.tileStatus.delete(key), 15000)
@@ -309,19 +378,28 @@ export class RailMap {
         this.draw()
       })
   }
-  draw() {
-    const { ctx: c, w, h, dpr, state: t, base, net } = this,
-      { lon, lat, z, a } = t.view
+  draw(tracking = false) {
+    const { ctx: c, w, h, state: t, base, net } = this,
+      { lat, z, a } = t.view
     if (!w || !h) return
-    const cy = my(lat),
-      k = this.scale,
+    let lon = t.view.lon,
+      cy = my(lat)
+    if (tracking && z === this.paintOrigin.z && a === this.paintOrigin.a) {
+      // Look ahead in the direction of travel, retaining a margin behind.
+      const { x, y } = this.transform
+      const gain = (this.pad * 0.68) / Math.max(1, Math.abs(x), Math.abs(y))
+      const ahead = this.world(w / 2 - x * gain, h / 2 - y * gain)
+      lon = ahead[0]
+      cy = ahead[1]
+    }
+    const k = this.scale,
       co = Math.cos(a) * k,
       si = Math.sin(a) * k
     const P = (x, y) => [w / 2 + (x - lon) * co - (y - cy) * si, h / 2 + (x - lon) * si + (y - cy) * co]
     const pad = this.pad
     this.paintOrigin = { lon, cy, z, a, co, si }
-    this.shiftX = this.shiftY = 0
-    this.canvas.style.transform = 'translate3d(0,0,0)'
+    this.position()
+    this.tileDirty = false
     const W = w + 2 * pad,
       H = h + 2 * pad
     const rx = (Math.abs(co) * W + Math.abs(si) * H) / 2 / k / k + 35 / k,
@@ -333,7 +411,9 @@ export class RailMap {
           this.loadTile('tile' + x + '_' + y)
     }
     const color = palette[+t.dark]
-    c.setTransform(dpr, 0, 0, dpr, pad * dpr, pad * dpr)
+    const sx = this.canvas.width / W,
+      sy = this.canvas.height / H
+    c.setTransform(sx, 0, 0, sy, pad * sx, pad * sy)
     c.fillStyle = color.water
     c.fillRect(-pad, -pad, W, H)
     c.lineJoin = 'round'
@@ -349,7 +429,17 @@ export class RailMap {
         let x = 0,
           y = 0
         for (let i = 0; i < xy.length; i += 2) {
-          if (i && i < xy.length - 2 && (Math.abs(xy[i] - x) + Math.abs(xy[i + 1] - y)) * k < 1.3)
+          // A block entirely outside one edge can be replaced by its chord:
+          // both endpoints are on that side, so the visible fill is unchanged.
+          if (g.blocks && i && (i - 2) % blockSize === 0) {
+            const block = g.blocks[(i - 2) / blockSize]
+            if (!inside(block)) i = block.end
+          }
+          if (
+            i % blockSize &&
+            i < xy.length - 2 &&
+            (Math.abs(xy[i] - x) + Math.abs(xy[i + 1] - y)) * k < 1.3
+          )
             continue
           x = xy[i]
           y = xy[i + 1]
@@ -394,7 +484,9 @@ export class RailMap {
     const groups = new Map(),
       bands = new Map()
     for (const e of this.geoms) {
-      if (!inside(e.geo) || !t.kinds.includes(e.line.kind)) continue
+      // At national scale the overview vertices are about one CSS pixel apart.
+      const geo = z <= 7 && e.overview ? e.overview : e.geo
+      if (!inside(geo) || !t.kinds.includes(e.line.kind)) continue
       const l = e.line,
         selected = l === t.selected,
         done = t.done.has(e.key),
@@ -417,7 +509,7 @@ export class RailMap {
       const key = ink + thick + ':' + order
       if (!groups.has(key)) groups.set(key, { ink, thick, order, path: new Path2D() })
       const group = groups.get(key),
-        xy = e.geo.xy,
+        xy = geo.xy,
         offset = (e.offset || 0) * width * clamp((z - 9) / 2, 0, 1)
       const pts = []
       for (let i = 0; i < xy.length; i += 2) {
@@ -442,7 +534,7 @@ export class RailMap {
         else group.path.lineTo(x, y)
         pts.push(x, y)
       }
-      if (z > 8 && e.key)
+      if (z > 10.9 && e.key)
         for (const [id, i] of [
           [e.a, 0],
           [e.b, pts.length - 2],
@@ -574,31 +666,34 @@ export class RailMap {
             dy = v
           }
       const mark = t.focus === s
-      if (mark) {
-        c.fillStyle = '#3478ff35'
+      // Preserve reservations outside the raster but skip their paint work.
+      if (x >= -pad - 34 && x <= w + pad + 34 && y >= -pad - 34 && y <= h + pad + 34) {
+        if (mark) {
+          c.fillStyle = '#3478ff35'
+          c.beginPath()
+          c.arc(x, y, 18, 0, 7)
+          c.fill()
+        }
         c.beginPath()
-        c.arc(x, y, 18, 0, 7)
-        c.fill()
+        if (Math.hypot(dx, dy) > 3 && s.lines.length > 1) {
+          c.moveTo(x - dx * 0.64, y - dy * 0.64)
+          c.lineTo(x + dx, y + dy)
+          c.lineWidth = radius * 2 + 2
+          c.strokeStyle = faded ? color.muted : color.ink
+          c.stroke()
+          c.lineWidth = radius * 2
+          c.strokeStyle = visit ? '#ffd152' : color.halo
+          c.stroke()
+        } else {
+          c.arc(x, y, radius, 0, 7)
+          c.lineWidth = hot ? 1.6 : 1.05
+          c.fillStyle = visit ? '#ffd152' : color.halo
+          c.strokeStyle = mark ? '#165ae7' : faded ? color.muted : color.ink
+          c.fill()
+          c.stroke()
+        }
+        stops.push([x, y, s])
       }
-      c.beginPath()
-      if (Math.hypot(dx, dy) > 3 && s.lines.length > 1) {
-        c.moveTo(x - dx * 0.64, y - dy * 0.64)
-        c.lineTo(x + dx, y + dy)
-        c.lineWidth = radius * 2 + 2
-        c.strokeStyle = faded ? color.muted : color.ink
-        c.stroke()
-        c.lineWidth = radius * 2
-        c.strokeStyle = visit ? '#ffd152' : color.halo
-        c.stroke()
-      } else {
-        c.arc(x, y, radius, 0, 7)
-        c.lineWidth = hot ? 1.6 : 1.05
-        c.fillStyle = visit ? '#ffd152' : color.halo
-        c.strokeStyle = mark ? '#165ae7' : faded ? color.muted : color.ink
-        c.fill()
-        c.stroke()
-      }
-      stops.push([x, y, s])
       if (faded && z < 12.5) continue
       if (!active && s.weight < (z < 7 ? 14 : z < 9 ? 12 : z < 10.8 ? 4 : z < 11.65 ? 2 : 0)) continue
       const size = Math.round(clamp(z * 0.7 + 4, 10, 15) + (major ? 3 : hot ? 1 : 0))
@@ -644,6 +739,7 @@ export class RailMap {
       } = placement
       const tx = x + u,
         ty = y + v
+      if (tx + tw < -pad - 3 || ty + th < -pad - 3 || tx > w + pad + 3 || ty > h + pad + 3) continue
       c.font = ft
       labels.push([tx, ty, tx + tw, ty + th, s])
       c.lineWidth = 3.6

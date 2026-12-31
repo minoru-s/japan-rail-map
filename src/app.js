@@ -159,6 +159,7 @@ function dismiss(reset = true) {
   map.render()
 }
 function pause() {
+  if (!follow) return
   follow = false
   $('#gps').classList.remove('on')
 }
@@ -222,6 +223,9 @@ function home(riding = false) {
   showFlag()
   map.render()
 }
+const scaleBar = $('#scale'),
+  compass = $('#north')
+let scaleWidth, scaleDistance, compassAngle
 function emit(event, value) {
   if (event === 'draw') {
     const { k, lat } = value,
@@ -229,10 +233,20 @@ function emit(event, value) {
     const target = 70 * mpp,
       base = 10 ** Math.floor(Math.log10(target)),
       m = (target / base >= 5 ? 5 : target / base >= 2 ? 2 : 1) * base
-    $('#scale').style.width = m / mpp + 'px'
-    $('#scale').textContent = m >= 1000 ? m / 1000 + ' km' : m + ' m'
-    $('#north').hidden = Math.abs(t.view.a) < 0.005
-    $('#north').style.transform = 'rotate(' + t.view.a + 'rad)'
+    const width = Math.round(m / mpp)
+    if (scaleWidth !== width) {
+      scaleWidth = width
+      scaleBar.style.width = width + 'px'
+    }
+    if (scaleDistance !== m) {
+      scaleDistance = m
+      scaleBar.textContent = m >= 1000 ? m / 1000 + ' km' : m + ' m'
+    }
+    if (compassAngle !== t.view.a) {
+      compassAngle = t.view.a
+      compass.hidden = Math.abs(compassAngle) < 0.005
+      compass.style.transform = 'rotate(' + compassAngle + 'rad)'
+    }
     clearTimeout(saveTimer)
     saveTimer = setTimeout(() => persist('view', t.view), 250)
     return
