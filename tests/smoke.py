@@ -129,6 +129,7 @@ def pan_test(page, rotated=False):
     if not rotated:
         station_density_test(page)
         platform_test(page)
+        corridor_test(page)
     page.evaluate("""async () => {
       const {map,initial,idle}=window.testRailMap
       map.state.north=true
@@ -172,6 +173,54 @@ def station_density_test(page):
     assert {"札幌", "小樽"} <= set(result["sapporo"]), result
     assert 22 <= result["tokyo"] <= 70, result
     print("Station labels:", {k:len(v) if isinstance(v,list) else v for k,v in result.items()}, flush=True)
+
+
+def corridor_test(page):
+    # Measure distance to the same shifted polylines used by touch hit testing.
+    result = page.evaluate("""async () => {
+      const {map,idle}=window.testRailMap
+      const show=async(lon,lat,z,a=0)=>{
+        map.state.view={lon,lat,z,a}
+        map.render()
+        await idle()
+      }
+      const gap=(station,line)=>{
+        const p=map.paths
+        const stops=map.stops.filter(([x,y,s])=>s.id===station)
+        if(!stops.length)throw Error('Missing stop '+station)
+        let min=Infinity
+        for(let i=0;i<p.length;) {
+          const e=map.geoms[p[i++]], n=p[i++], end=i+n
+          if(e.line.id===line)for(let j=i;j+3<end;j+=2) {
+            const u=p[j+2]-p[j], v=p[j+3]-p[j+1]
+            for(const [x,y] of stops) {
+              const dx=x-p[j], dy=y-p[j+1]
+              const t=Math.max(0,Math.min(1,(u*dx+v*dy)/(u*u+v*v||1)))
+              min=Math.min(min,Math.hypot(dx-t*u,dy-t*v))
+            }
+          }
+          i=end
+        }
+        if(!Number.isFinite(min))throw Error('Missing line '+line)
+        return min
+      }
+      const gaps=[]
+      for(const angle of [0,0.6]){
+        await show(136.9452,35.1906,15.2,angle)
+        const names=map.labels.filter(a=>a[4].name==='ナゴヤドーム前矢田')
+        if(names.length!==1)throw Error('Expected one name for both Yada stops')
+        gaps.push(gap('s5389','l9ce3ae91'),gap('s5392','lca036c68'))
+        if(gap('s5389','lca036c68')>1 || gap('s5392','l9ce3ae91')>1)
+          throw Error('Yada marker off its own route')
+        await show(135.49253,34.70987,15.2,angle)
+        gaps.push(gap('s7026','lea2e37fa'))
+        await show(139.90055,35.75751,14.5,angle)
+        gaps.push(gap('s3229','l4c271322'))
+      }
+      return gaps
+    }""")
+    assert min(result)>4, result
+    print("PASS: separate tracks and stops in Nagoya, Osaka and Chiba", flush=True)
 
 
 def platform_test(page):
@@ -412,6 +461,16 @@ def smoke(browser, proc):
         proc.wait(timeout=5)
         page.reload(wait_until="domcontentloaded")
         ready()
+        for query, names in [("名古屋", ["名古屋", "近鉄名古屋", "名鉄名古屋"]), ("四日市", ["近鉄四日市", "四日市"])]:
+            page.locator("#search").tap()
+            page.locator("#query").fill(query)
+            for i, name in enumerate(names):
+                expect(page.locator("#sheet .row b").nth(i)).to_have_text(name)
+            action("close").tap()
+        search("阪急京都線", "京都線", "findLine")
+        expect(page.locator("#sheet")).to_contain_text("大阪梅田")
+        expect(action("station","s7026")).to_have_count(0)
+        action("close").tap()
         search("4号線名城線", "名城線", "findLine")
         expect(page.locator("#sheet")).to_contain_text("28駅")
         action("close").tap()

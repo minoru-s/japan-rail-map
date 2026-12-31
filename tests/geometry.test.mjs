@@ -76,6 +76,44 @@ function check(model, painter, detail = false) {
   return [terminals.size, extra.size]
 }
 
+// Check detailed geometry, including intervals with different stop patterns.
+// Canonicalize each segment's direction so reversed polylines compare correctly.
+function checkOverlap(geoms) {
+  const segments = new Map()
+  const totals = new Map()
+  for (const e of geoms) {
+    if (!e.key) continue
+    const xy = e.geo.xy
+    const summary = { key: e.key, id: e.line.id, length: 0, shared: 0 }
+    totals.set(e, summary)
+    for (let i = 2; i < xy.length; i += 2) {
+      const ax = xy[i - 2],
+        ay = xy[i - 1],
+        bx = xy[i],
+        by = xy[i + 1]
+      const length = Math.hypot(ax - bx, ay - by)
+      if (!length) continue
+      summary.length += length
+      const reverse = ax > bx || (ax === bx && ay > by)
+      const key = reverse ? [bx, by, ax, ay].join() : [ax, ay, bx, by].join()
+      const segment = { summary, shift: (e.offset || 0) * (reverse ? -1 : 1), covered: false }
+      if (!segments.has(key)) segments.set(key, [])
+      const others = segments.get(key)
+      for (const other of others) {
+        if (other.summary.id === summary.id || Math.abs(segment.shift - other.shift) > 0.9) continue
+        if (!segment.covered) summary.shared += length
+        if (!other.covered) other.summary.shared += length
+        segment.covered = other.covered = true
+      }
+      others.push(segment)
+    }
+  }
+  const hidden = [...totals.values()]
+    .filter((e) => e.length && e.shared / e.length >= 0.75)
+    .map((e) => e.key)
+  assert.deepEqual(hidden, [], '重なったままの駅間があるため、並行表示と停車駅を確認してください')
+}
+
 test('全国の全系統で広域・詳細ともに終端を駅に合わせ、非表示の線形でタップ判定をずらさない', async () => {
   const urls = {}
   const messages = []
@@ -83,7 +121,8 @@ test('全国の全系統で広域・詳細ともに終端を駅に合わせ、�
   painter.setData(paintData(net), true)
   const counts = check(net, painter)
   // 金山・大曽根 are through stops on the circular 名城線.
-  assert.deepEqual(counts, [1234, 27])
+  // Six additional anchors join old termini to their through services.
+  assert.deepEqual(counts, [1234, 33])
   for (const key of Object.keys(catalog).filter((k) => k.startsWith('tile'))) {
     const url = URL.createObjectURL(new Blob([bytes(key)]))
     urls[key] = url
@@ -96,7 +135,8 @@ test('全国の全系統で広域・詳細ともに終端を駅に合わせ、�
   assert.equal(messages.length, Object.keys(urls).length)
   assert.ok(messages.every((type) => type === 'dirty'))
   assert.deepEqual(check(net, painter, true), counts)
-  assert.equal(net.edges.size, 9611)
+  assert.equal(net.edges.size, 9628)
+  checkOverlap(painter.net.geoms)
   for (const id of ['s7356', 's7321']) {
     const s = net.stations.get(id)
     const e = painter.net.geoms.find((g) => g.a === id)
