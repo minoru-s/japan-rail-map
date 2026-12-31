@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync } from 'node:fs'
 import { gunzipSync } from 'node:zlib'
-import { covered, empty, network, norm, routes, stats, validBook } from '../src/model.js'
+import { covered, empty, network, norm, reconcileBook, routes, stats, validBook } from '../src/model.js'
 
 // Small artificial graphs keep unit tests independent of the downloaded data.
 // stats() exposes integer tenths of a kilometre.
@@ -305,11 +305,12 @@ test(
     const raw = load('atlas')
     check(raw)
     const net = network(raw)
+    const sources = new Map(raw.lines.map((l) => [l.id, l]))
     const tiles = new Set()
     for (const key in catalog) {
       if (key.startsWith('tile')) {
         for (const [lid, i, p] of load(key)) {
-          assert.ok(net.lines.get(lid)?.edges[i], lid + '/' + i)
+          assert.ok(sources.get(lid)?.edges[i], lid + '/' + i)
           assert.ok(p.length >= 4 && p.length % 2 === 0 && p.every(Number.isFinite))
           tiles.add(lid + '/' + i)
         }
@@ -359,3 +360,55 @@ test(
     assert.ok(local.query.includes(norm('中央・総武線各駅停車')))
   },
 )
+
+test('案内名と原典名の検索、名城線一周と旧区間の乗車記録・お気に入りを両立する', () => {
+  const dir = new URL('../packs/', import.meta.url)
+  const catalog = JSON.parse(readFileSync(new URL('catalog.json', dir)))
+  for (const key of Object.keys(catalog).filter((k) => k === 'atlas' || /^y\d{4}$/.test(k))) {
+    const raw = JSON.parse(gunzipSync(readFileSync(new URL(catalog[key].url, dir))))
+    const net = network(raw)
+    const lines = [...net.lines.values()]
+    const byName = (name) => lines.find((l) => l.name === name)
+    const numbers = lines.filter((l) => l.name.includes('号線'))
+    assert.deepEqual(numbers.map((l) => [l.operator, l.name]).sort(), [
+      ['千葉都市モノレール', '1号線'],
+      ['千葉都市モノレール', '2号線'],
+    ])
+    for (const name of [
+      '御堂筋線',
+      '今里筋線',
+      '七隈線',
+      'アストラムライン',
+      '銀座線',
+      '名港線',
+      'グリーンライン',
+    ])
+      assert.ok(byName(name), key + name)
+    assert.equal(byName('ブルーライン').stations.length, 32)
+    const tsuru = byName('鶴舞線')
+    assert.equal(tsuru.color, '#00a1e9')
+    assert.ok(tsuru.query.includes(norm('３号線鶴舞線')))
+    const m = byName('名城線')
+    assert.equal(lines.filter((l) => l.name === '名城線').length, 1)
+    assert.equal(m.stations.length, 28)
+    assert.equal(m.keys.length, 28)
+    for (const id of m.stations) {
+      assert.equal(m.adj.get(id).length, 2)
+      assert.equal(net.stations.get(id).lines.filter((l) => l.name === '名城線').length, 1)
+    }
+    const ways = routes(m, m.stations[0], m.stations[11])
+    assert.deepEqual(
+      ways.map((p) => p.length).sort((a, b) => a - b),
+      [11, 17],
+    )
+    const old = raw.lines.find((l) => l.name === '4号線名城線')
+    const book = empty()
+    book.favorites = ['l:' + m.id, 'l:' + old.id, 's:' + m.stations[3]]
+    book.rides = [{ line: old.id, name: old.name, date: '2024-11-11', keys: old.keys }]
+    const restored = reconcileBook(book, net)
+    assert.deepEqual(restored.favorites, ['l:' + m.id, 's:' + m.stations[3]])
+    assert.deepEqual(restored.rides, [{ ...book.rides[0], line: m.id, name: '名城線' }])
+    assert.equal(stats(net, restored, '全体', 'line').group.get(m.id).done, 17)
+    assert.deepEqual(reconcileBook(restored, net), restored)
+  }
+})

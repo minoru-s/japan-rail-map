@@ -82,7 +82,8 @@ test('全国の全系統で広域・詳細ともに終端を駅に合わせ、�
   const painter = new MapPainter(base, urls, (type) => messages.push(type))
   painter.setData(paintData(net), true)
   const counts = check(net, painter)
-  assert.deepEqual(counts, [1238, 27])
+  // 金山・大曽根 are through stops on the circular 名城線.
+  assert.deepEqual(counts, [1234, 27])
   for (const key of Object.keys(catalog).filter((k) => k.startsWith('tile'))) {
     const url = URL.createObjectURL(new Blob([bytes(key)]))
     urls[key] = url
@@ -183,4 +184,60 @@ test('後楽園・春日と難波などの徒歩乗換を駅IDで区別し、別
   const changed = new Map(net.stations)
   changed.set('s3529', { name: '別駅' })
   assert.ok(!walkingLinks(changed).some((p) => p.includes('s3529')))
+})
+
+test('全国の全駅間で、回転・拡大後に各路線の両端に駅のタップ判定が残る', () => {
+  // Project the whole country at street level without allocating a bitmap.
+  // Compare hit coordinates to the packed paths actually used for picking.
+  const painter = new MapPainter({ ...base, airports: [] }, {}, () => {})
+  painter.setData(paintData(net), true)
+  const w = 6e6,
+    h = 6e6,
+    z = 17.5,
+    a = 0.41,
+    k = (256 * 2 ** z) / 360
+  const origin = { lon: 137, cy: my(36), z, a, co: k * Math.cos(a), si: k * Math.sin(a) }
+  const state = { kinds: ['JR', '私鉄', '公営', 'その他'], done: new Set(), dark: false }
+  const noop = () => {}
+  const ctx = new Proxy(
+    { canvas: { width: w, height: h }, measureText: (text) => ({ width: 15 * text.length }) },
+    { get: (obj, prop) => obj[prop] ?? noop },
+  )
+  const original = globalThis.Path2D
+  globalThis.Path2D = class {
+    moveTo() {}
+    lineTo() {}
+  }
+  try {
+    const { stops, paths } = painter.paint(ctx, { w, h, pad: 0, origin, state, tracking: true })
+    const markers = new Map()
+    for (const [x, y, id] of stops) {
+      if (!markers.has(id)) markers.set(id, [])
+      markers.get(id).push([x, y])
+    }
+    assert.equal(markers.size, net.stations.size)
+    const edges = [...net.lines.values()].flatMap((l) => l.edges)
+    let checked = 0
+    for (let i = 0; i < paths.length; ) {
+      const e = edges[paths[i++]],
+        n = paths[i++]
+      if (e.key) {
+        for (const [id, j] of [
+          [e.a, i],
+          [e.b, i + n - 2],
+        ]) {
+          assert.ok(
+            markers.get(id).some(([x, y]) => Math.hypot(x - paths[j], y - paths[j + 1]) <= 2.5),
+            e.line.name + '/' + net.stations.get(id).name,
+          )
+        }
+        checked++
+      }
+      i += n
+    }
+    assert.equal(checked, edges.filter((e) => e.key).length)
+  } finally {
+    if (original) globalThis.Path2D = original
+    else delete globalThis.Path2D
+  }
 })

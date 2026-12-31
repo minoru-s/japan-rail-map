@@ -128,6 +128,7 @@ def pan_test(page, rotated=False):
         large_motion_test(page)
     if not rotated:
         station_density_test(page)
+        platform_test(page)
     page.evaluate("""async () => {
       const {map,initial,idle}=window.testRailMap
       map.state.north=true
@@ -171,6 +172,47 @@ def station_density_test(page):
     assert {"札幌", "小樽"} <= set(result["sapporo"]), result
     assert 22 <= result["tokyo"] <= 70, result
     print("Station labels:", {k:len(v) if isinstance(v,list) else v for k,v in result.items()}, flush=True)
+
+
+def platform_test(page):
+    def tap_platform(name, point, zoom, public_only=False):
+        # Center on an independent track coordinate so a nearby label cannot mask a missing stop.
+        target = page.evaluate("""async ([name, lon, lat, z, publicOnly]) => {
+          const {map,idle}=window.testRailMap
+          if(publicOnly)map.state.kinds=['公営']
+          map.state.view={lon,lat,z,a:0}
+          map.render()
+          await idle()
+          const stops=map.stops.filter(([x,y,s])=>s.name===name)
+          const near=([x,y])=>Math.hypot(x-map.w/2,y-map.h/2)<10
+          if(publicOnly && !stops.every(near))throw Error('Hidden JR stop remains at '+name)
+          if(name==='鶴舞' && !map.labels.some(([x,y,X,Y,s])=>s.name===name &&
+            x>=0 && X<=map.w && y>=0 && Y<=map.h))throw Error('No station name at '+name)
+          return stops.find(near)?.slice(0,2)
+        }""", [name, *point, zoom, public_only])
+        assert target, (name, point, zoom, public_only)
+        # Consecutive taps at the screen center within 280ms trigger double-tap zoom.
+        page.wait_for_timeout(300)
+        page.touchscreen.tap(round(target[0]), round(target[1]))
+        expect(page.locator("#sheet")).to_be_visible()
+        expect(page.locator("#sheet h2")).to_contain_text(name)
+        if name == "鶴舞":
+            expect(page.locator("#sheet")).to_contain_text("鶴舞線")
+            expect(page.locator("#sheet")).not_to_contain_text("3号線")
+        page.locator('#sheet [data-act="close"]').tap()
+
+    subway, jr = (136.91525, 35.15615), (136.91818, 35.157)
+    for zoom in (13.5, 15.2, 17.5):
+        tap_platform("鶴舞", jr, zoom)
+        tap_platform("鶴舞", subway, zoom)
+    tap_platform("武蔵小杉", (139.66336, 35.57467), 17.5)  # Distant Yokosuka Line platforms.
+    kinds = page.evaluate("window.testRailMap.map.state.kinds")
+    try:
+        for zoom in (13.5, 15.2, 17.5):  # At maximum zoom the JR point is outside the viewport.
+            tap_platform("鶴舞", subway, zoom, public_only=True)
+    finally:
+        page.evaluate("kinds=>{window.testRailMap.map.state.kinds=kinds}", kinds)
+    print("PASS: separate platform taps at Tsurumai and Musashi-Kosugi, including filters", flush=True)
 
 
 def large_motion_test(page):
@@ -370,6 +412,12 @@ def smoke(browser, proc):
         proc.wait(timeout=5)
         page.reload(wait_until="domcontentloaded")
         ready()
+        search("4号線名城線", "名城線", "findLine")
+        expect(page.locator("#sheet")).to_contain_text("28駅")
+        action("close").tap()
+        search("３号線鶴舞線", "鶴舞線", "findLine")
+        expect(page.locator("#sheet h2")).not_to_contain_text("3号線")
+        action("close").tap()
         search("後楽園", "後楽園", "findStation")
         expect(action("station", "s3529")).to_contain_text("春日")
         action("station", "s3529").tap()
