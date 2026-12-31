@@ -1,0 +1,1161 @@
+import { RailMap } from './map.js'
+import { icon } from './icons.js'
+import { loadManifest, unpack, hasFile, catalogFiles, status, saveMap, removeMap } from './assets.js'
+import {
+  network,
+  covered,
+  validBook,
+  empty,
+  clamp,
+  stats,
+  routes,
+  kinds,
+  norm,
+  esc as h,
+} from './model.js'
+const $ = (q) => document.querySelector(q),
+  sheet = $('#sheet')
+function read(key, fallback) {
+  try {
+    return JSON.parse(localStorage.getItem('tn-' + key)) ?? fallback
+  } catch {
+    return fallback
+  }
+}
+function persist(key, data) {
+  try {
+    localStorage.setItem('tn-' + key, JSON.stringify(data))
+  } catch {
+    toast('端末に保存できません。設定と空き容量を確認してください')
+  }
+}
+const book = read('book', empty()),
+  options = read('options', {})
+const start = { lon: 139.765, lat: 35.686, z: innerWidth > 740 ? 12.85 : 12.55, a: 0 }
+const t = {
+  ...options,
+  book: validBook(book) ? book : empty(),
+  view: read('view', start),
+  mark: new Set(),
+  dark: options.dark ?? matchMedia('(prefers-color-scheme: dark)').matches,
+  north: options.north ?? true,
+  kinds: options.kinds || [...kinds],
+  riding: false,
+  edit: false,
+  year: 2025,
+  diff: null,
+}
+const hash = location.hash.slice(1).split(',').map(Number)
+if (hash.length === 3 && hash.every(Number.isFinite))
+  t.view = {
+    lon: clamp(hash[0], 122, 148),
+    lat: clamp(hash[1], 23, 47),
+    z: clamp(hash[2], 3.5, 17.5),
+    a: 0,
+  }
+t.done = covered(t.book)
+let map,
+  net,
+  present,
+  mode = '',
+  toastTimer,
+  saveTimer,
+  lastMiss = 0,
+  watch = null,
+  follow = false,
+  oldView = null,
+  request = 0
+let kind = '全体',
+  by = 'operatorName',
+  where = null,
+  historyYear = 2020,
+  compare = false
+const live = () => t.year === 2025
+const day = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Tokyo' })
+function update() {
+  persist('book', t.book)
+  t.done = covered(t.book)
+  map.render()
+}
+function theme() {
+  document.documentElement.classList.toggle('dark', t.dark)
+  $('meta[name=theme-color]').content = t.dark ? '#162334' : '#f8faf8'
+}
+theme()
+function toast(s) {
+  const el = $('#toast')
+  el.textContent = s
+  el.hidden = false
+  clearTimeout(toastTimer)
+  toastTimer = setTimeout(() => (el.hidden = true), 3000)
+}
+const btn = (act, body, cls = 'action', id = '') =>
+  '<button class="' + cls + '" data-act="' + act + '" data-id="' + h(id) + '">' + body + '</button>'
+const row = (act, id, s, sub = '', ic = '') =>
+  btn(
+    act,
+    ic +
+      '<span><b>' +
+      h(s) +
+      '</b>' +
+      (sub ? '<small>' + h(sub) + '</small>' : '') +
+      '</span>' +
+      icon('chevron'),
+    'row',
+    id,
+  )
+const chip = (act, id, s, on) => btn(act, h(s), 'chip' + (on ? ' on' : ''), id)
+const badge = (l, id) => {
+  const text = l.numbers?.[id] || l.code || ''
+  return (
+    '<em class="badge ' +
+    (!text ? 'dot' : l.code?.length === 1 ? 'circle' : '') +
+    '" style="--line:' +
+    l.color +
+    '">' +
+    h(text) +
+    '</em>'
+  )
+}
+const lrow = (l, id) => row('line', l.id, l.name, l.operatorName, badge(l, id))
+const srow = (s, l) =>
+  row(
+    'station',
+    s.id,
+    s.name,
+    [s.pref, s.en].filter(Boolean).join('　'),
+    l ? badge(l, s.id) : icon('pin'),
+  )
+const para = (s) => '<p>' + h(s) + '</p>'
+function panel(key, title, body, extra = '', cls = '', sub = '') {
+  mode = key
+  sheet.className = cls || (['line', 'station', 'choose'].includes(key) ? 'peek' : '')
+  sheet.hidden = false
+  document.body.classList.add('panel')
+  sheet.innerHTML =
+    '<div class="bar">' +
+    (key === 'search'
+      ? '<input type="search" id="query" placeholder="駅名・路線名・駅番号" aria-label="駅名・路線名・駅番号">'
+      : '<h2>' + h(title) + (sub ? '<small>' + h(sub) + '</small>' : '') + '</h2>') +
+    extra +
+    '<button data-act="close" aria-label="閉じる">' +
+    icon('close') +
+    '</button></div><div class="body">' +
+    body +
+    '</div>'
+}
+const body = () => sheet.querySelector('.body')
+function dismiss(reset = true) {
+  sheet.hidden = true
+  mode = ''
+  document.body.classList.remove('panel')
+  if (reset) {
+    t.selected = null
+    t.focus = null
+    t.edit = false
+    t.mark.clear()
+    oldView = null
+  }
+  map.render()
+}
+function pause() {
+  follow = false
+  $('#gps').classList.remove('on')
+}
+function go(p, z) {
+  pause()
+  t.view = { lon: p.lon, lat: p.lat, z: z ?? p.z ?? 14, a: 0 }
+  map.render()
+}
+function showFlag() {
+  const flag = $('#flag')
+  flag.hidden = live() && !t.diff && !t.edit
+  flag.textContent = t.edit
+    ? '記録する区間をタップ'
+    : t.diff
+      ? '現在 ＋ ' + historyYear + '年の旧線候補'
+      : t.year + '年の路線図'
+  for (const b of document.querySelectorAll('#dock button'))
+    b.classList.toggle(
+      'active',
+      b.dataset.act === (!live() || t.diff ? 'time' : t.riding ? 'rides' : 'home'),
+    )
+}
+function changeNetwork(n, y) {
+  dismiss()
+  t.year = y
+  net = n
+  t.riding = false
+  t.diff = null
+  map.setData(n)
+  t.walks = []
+  for (const pair of [
+    ['桑名', '西桑名'],
+    ['上野広小路', '仲御徒町'],
+    ['御茶ノ水', '新御茶ノ水'],
+    ['有楽町', '日比谷'],
+    ['大阪', '梅田'],
+    ['名古屋', '近鉄名古屋'],
+    ['名古屋', '名鉄名古屋'],
+    ['赤坂見附', '永田町'],
+    ['淡路町', '新御茶ノ水'],
+    ['淡路町', '小川町'],
+    ['新宿', '新宿西口'],
+    ['築地', '新富町'],
+  ]) {
+    if (pair[0] === pair[1]) continue
+    const a = net.ranked.find((s) => s.name === pair[0]),
+      b =
+        a &&
+        net.ranked.find((s) => s.name === pair[1] && Math.hypot(a.lat - s.lat, a.lon - s.lon) < 0.009)
+    if (b) t.walks.push([a.id, b.id])
+  }
+  showFlag()
+}
+function home(riding = false) {
+  request++
+  compare = false
+  if (net !== present) changeNetwork(present, 2025)
+  else dismiss()
+  t.riding = riding
+  t.diff = null
+  showFlag()
+  map.render()
+}
+function emit(event, value) {
+  if (event === 'draw') {
+    const { k, lat } = value,
+      mpp = (111319 * Math.cos((lat * Math.PI) / 180)) / k
+    const target = 70 * mpp,
+      base = 10 ** Math.floor(Math.log10(target)),
+      m = (target / base >= 5 ? 5 : target / base >= 2 ? 2 : 1) * base
+    $('#scale').style.width = m / mpp + 'px'
+    $('#scale').textContent = m >= 1000 ? m / 1000 + ' km' : m + ' m'
+    $('#north').hidden = Math.abs(t.view.a) < 0.005
+    $('#north').style.transform = 'rotate(' + t.view.a + 'rad)'
+    clearTimeout(saveTimer)
+    saveTimer = setTimeout(() => persist('view', t.view), 250)
+    return
+  }
+  if (event === 'pan') {
+    pause()
+    return
+  }
+  if (event === 'missing') {
+    if (Date.now() - lastMiss > 30000) {
+      lastMiss = Date.now()
+      toast('詳細地図を取得できないため概略表示中です')
+    }
+    return
+  }
+  pause()
+  if (event === 'station') station(value)
+  if (event === 'line') linePanel(value)
+  if (event === 'empty') {
+    dismiss()
+    showFlag()
+  }
+  if (event === 'lines') {
+    if (value.length === 1) linePanel(value[0])
+    else panel('choose', '路線を選択', value.map((l) => lrow(l)).join(''))
+  }
+  if (event === 'place') {
+    where = value
+    panel(
+      'place',
+      '地点を保存',
+      '<input id="placeName" placeholder="地点名" maxlength="50">' +
+        btn('savePlace', 'お気に入りに追加', 'primary'),
+    )
+  }
+  if (event === 'edge') {
+    t.mark.has(value.key) ? t.mark.delete(value.key) : t.mark.add(value.key)
+    $('#count').textContent = t.mark.size + ' 区間'
+    map.render()
+  }
+}
+function search() {
+  panel('search', '', '', '', 'search')
+  const q = $('#query')
+  q.oninput = () => {
+    const k = norm(q.value)
+    if (!k) {
+      body().innerHTML =
+        '<h3>エリアへ移動</h3><div class="chips">' +
+        Object.keys(cities)
+          .map((city) => chip('city', city, city, false))
+          .join('') +
+        '</div><h3>主要駅</h3>' +
+        ['東京', '名古屋', '大阪', '博多', '札幌', '仙台', '広島']
+          .map((n) => net.ranked.find((s) => s.name === n))
+          .filter(Boolean)
+          .map((s) => srow(s))
+          .join('')
+      return
+    }
+    const results = []
+    for (const s of net.ranked)
+      if (s.query.includes(k)) results.push([norm(s.name) === k ? 0 : s.query.startsWith(k) ? 2 : 4, s])
+    for (const l of net.lines.values())
+      if (l.query.includes(k)) results.push([norm(l.name) === k ? 0 : l.query.startsWith(k) ? 1 : 3, l])
+    results.sort((a, b) => a[0] - b[0])
+    body().innerHTML =
+      results
+        .slice(0, 70)
+        .map(([, item]) =>
+          item.edges
+            ? row('findLine', item.id, item.name, item.operatorName, badge(item))
+            : row(
+                'findStation',
+                item.id,
+                item.name,
+                [
+                  item.pref,
+                  item.lines
+                    .slice(0, 3)
+                    .map((l) => l.name)
+                    .join('・'),
+                ]
+                  .filter(Boolean)
+                  .join('　'),
+                icon('pin'),
+              ),
+        )
+        .join('') || para('該当する駅・路線がありません。漢字の駅名でも検索できます。')
+    body().scrollTop = 0
+  }
+  q.oninput()
+  q.focus()
+}
+const cities = {
+  全国: [136.5, 36.3, 4.6],
+  札幌: [141.35, 43.06, 11.6],
+  仙台: [140.88, 38.26, 12],
+  東京: [139.765, 35.686, 12.55],
+  横浜: [139.62, 35.46, 12.2],
+  名古屋: [136.895, 35.167, 12.4],
+  三重: [136.55, 34.84, 9.6],
+  京都: [135.755, 35, 12],
+  大阪: [135.502, 34.68, 12.5],
+  広島: [132.46, 34.396, 12.5],
+  福岡: [130.41, 33.59, 12.4],
+  那覇: [127.69, 26.215, 12.4],
+}
+function fav(id) {
+  return live()
+    ? '<button data-act="favorite" data-id="' +
+        h(id) +
+        '" aria-label="お気に入り" class="' +
+        (t.book.favorites.includes(id) ? 'fav' : '') +
+        '">' +
+        icon('star') +
+        '</button>'
+    : ''
+}
+function ensure(l) {
+  if (l && !t.kinds.includes(l.kind)) {
+    t.kinds.push(l.kind)
+    persistOptions()
+  }
+}
+function station(s) {
+  if (!s) return
+  dismiss()
+  pause()
+  t.focus = s
+  const visit = t.book.visits.includes(s.id)
+  let html = live()
+    ? '<div class="actions">' +
+      btn(
+        'visit',
+        visit ? icon('check') + '訪問済み' : '訪問済みにする',
+        visit ? 'primary' : 'action',
+        s.id,
+      ) +
+      '</div>'
+    : ''
+  html += s.lines.map((l) => lrow(l, s.id)).join('')
+  const walks = t.walks
+    .filter((p) => p.includes(s.id))
+    .map((p) => net.stations.get(p.find((x) => x !== s.id)))
+    .filter(Boolean)
+  if (walks.length) html += '<h3>徒歩で乗り換え</h3>' + walks.map((x) => srow(x)).join('')
+  if (live()) {
+    const urls = []
+    for (const l of s.lines) {
+      let url = ''
+      if (l.operator === '東京地下鉄' && s.slug)
+        url = 'https://www.tokyometro.jp/station/' + s.slug + '/index.html'
+      const jr = { 東京: 1039, 御茶ノ水: 384, 三鷹: 1463, 上野: 204, 水道橋: 891, 中野: 1104 }
+      if (l.operator === '東日本旅客鉄道' && jr[s.name])
+        url = 'https://www.jreast.co.jp/estation/station/info.aspx?StationCD=' + jr[s.name]
+      if (l.operator === '近畿日本鉄道' && s.name === '桑名')
+        url = 'https://www.kintetsu.co.jp/soukatsu/kounai/kuwana.html'
+      if (url && !urls.includes(url)) {
+        html +=
+          '<a class="row" target="_blank" rel="noopener" href="' +
+          h(url) +
+          '">' +
+          h(l.operatorName) +
+          ' 駅情報（要通信）↗</a>'
+        urls.push(url)
+      }
+    }
+  }
+  panel('station', s.name, html, fav('s:' + s.id), '', [s.en, s.pref].filter(Boolean).join(' ・ '))
+  map.render()
+}
+function linePanel(l, keep = false) {
+  if (!l) return
+  if (!keep) dismiss()
+  ensure(l)
+  pause()
+  t.selected = l
+  t.edit = false
+  t.focus = null
+  const used = l.keys.filter((k) => t.done.has(k)).length
+  const complete = used === l.keys.length && used
+  const known = l.keys.map((k) => net.edges.get(k).km).filter((k) => k > 0)
+  const rides = t.book.rides.filter((r) => r.line === l.id)
+  const first = rides
+    .map((r) => r.date)
+    .filter(Boolean)
+    .sort()[0]
+  let html =
+    '<div class="actions">' +
+    btn('fit', icon('fit') + (oldView ? '元の表示に戻る' : '全区間を表示')) +
+    (live() && l.keys.length ? btn('record', icon('edit') + '乗車を記録', 'primary') : '') +
+    '</div>'
+  if (live() && used)
+    html +=
+      '<div class="card">' +
+      (complete ? '全区間乗車済み' : used + ' / ' + l.keys.length + ' 区間を乗車') +
+      (first ? '<small>　最初の記録 ' + h(first) + '</small>' : '') +
+      '</div>'
+  if (known.length)
+    html += para(
+      '営業キロ　' +
+        km(known.reduce((s, n) => s + Math.round(n * 10), 0)) +
+        ' km' +
+        (known.length < l.keys.length ? '（一部区間のみ）' : ''),
+    )
+  if (l.formal && String(l.formal) !== l.name) html += para('原典路線名　' + l.formal)
+  html +=
+    '<h3>駅一覧　' +
+    l.stations.length +
+    '駅</h3>' +
+    l.stations.map((id) => srow(net.stations.get(id), l)).join('')
+  panel('line', l.name, html, fav('l:' + l.id), '', l.operatorName + (l.code ? '　' + l.code : ''))
+  showFlag()
+  map.render()
+}
+function record() {
+  const l = t.selected
+  t.edit = false
+  showFlag()
+  const choices = l.stations
+    .map((id) => '<option value="' + h(id) + '">' + h(net.stations.get(id).name) + '</option>')
+    .join('')
+  const pick = (id, label) =>
+    '<select id="' +
+    id +
+    '" aria-label="' +
+    label +
+    '"><option value="">' +
+    label +
+    '</option>' +
+    choices +
+    '</select>'
+  panel(
+    'record',
+    '乗車区間を記録',
+    '<div class="actions">' +
+      btn('paint', icon('map') + '地図で選択') +
+      btn('whole', '全線を一括登録') +
+      '</div><h3>乗降駅を指定</h3>' +
+      pick('from', '乗車駅') +
+      pick('to', '降車駅') +
+      '<div id="ways"></div>' +
+      dateField() +
+      btn('routeSave', 'この区間を保存', 'primary'),
+    '',
+    '',
+    l.name,
+  )
+  const choicesChanged = () => {
+    const routesFound = routes(l, $('#from').value, $('#to').value)
+    $('#ways').innerHTML =
+      routesFound.length > 1
+        ? '<select aria-label="経路" id="way">' +
+          routesFound
+            .map(
+              (a, i) =>
+                '<option value="' +
+                i +
+                '">' +
+                a.length +
+                '区間　' +
+                h(
+                  net.stations.get(
+                    l.edges.find((e) => e.key === a[0]).a === $('#from').value
+                      ? net.edges.get(a[0]).b
+                      : net.edges.get(a[0]).a,
+                  )?.name,
+                ) +
+                '方面</option>',
+            )
+            .join('') +
+          '</select>'
+        : routesFound.length
+          ? para(routesFound[0].length + '区間')
+          : $('#from').value && $('#to').value
+            ? para('この組み合わせでは経路を特定できません。地図から区間を選択できます。')
+            : ''
+  }
+  $('#from').onchange = $('#to').onchange = choicesChanged
+}
+function dateField() {
+  return '<label class="date">乗車日（任意）<input type="date" id="date" max="' + day() + '"></label>'
+}
+function paint(all) {
+  t.edit = true
+  t.mark = new Set(all ? t.selected.keys : [])
+  panel(
+    'paint',
+    all ? '全線を記録' : '地図上の区間を選択',
+    '<div class="actions">' +
+      btn('record', '戻る') +
+      btn('paintSave', '<span id="count">' + t.mark.size + ' 区間</span>を保存', 'primary') +
+      '</div>' +
+      dateField(),
+    '',
+    'tiny',
+    t.selected.name,
+  )
+  showFlag()
+  map.render()
+}
+function addRide(keys, from = '', to = '') {
+  if (!keys?.length) return toast('記録できる区間を選択してください')
+  const date = $('#date').value
+  if (!$('#date').checkValidity() || date > day()) return toast('乗車日を確認してください')
+  const l = t.selected
+  t.book.rides.unshift({ line: l.id, name: l.name, date, keys: [...keys], from, to, year: t.year })
+  update()
+  linePanel(l)
+  toast('乗車記録を保存しました')
+}
+function starred() {
+  const rows = t.book.favorites
+    .map((k) => {
+      const id = k.slice(2),
+        s = present.stations.get(id),
+        l = present.lines.get(id)
+      return k.startsWith('s:') && s
+        ? row('findStation', s.id, s.name, s.pref, icon('pin'))
+        : l
+          ? row('findLine', l.id, l.name, l.operatorName, badge(l))
+          : ''
+    })
+    .join('')
+  const places = t.book.places
+    .map(
+      (p, i) =>
+        '<div class="row">' +
+        btn('placeGo', icon('pin') + h(p.name), '', i) +
+        '<span></span>' +
+        btn('placeDelete', '削除', 'action', i) +
+        '</div>',
+    )
+    .join('')
+  panel(
+    'starred',
+    'お気に入り',
+    rows + places || para('駅や路線の星印で保存できます。地図を長押しすると好きな地点を登録できます。'),
+  )
+}
+const pct = (u, d) => (d ? ((100 * u) / d).toFixed(1) + '%' : '—')
+const km = (x) => (x / 10).toLocaleString('ja', { maximumFractionDigits: 1 })
+function dashboard() {
+  const { group, total: s, visits, stations } = stats(present, t.book, kind, by)
+  let html =
+    '<div class="chips">' +
+    ['全体', ...kinds].map((k) => chip('kind', k, k, kind === k)).join('') +
+    '</div>'
+  html +=
+    '<div class="card"><small>踏破率　' +
+    (s.unknown ? '暫定 ・ 営業キロ確認済みのみ' : '営業キロ') +
+    '</small><strong>' +
+    pct(s.used, s.km) +
+    '</strong><progress max="' +
+    (s.km || 1) +
+    '" value="' +
+    s.used +
+    '"></progress>' +
+    km(s.used) +
+    ' / ' +
+    km(s.km) +
+    ' km<small>　未集計 ' +
+    s.unknown +
+    '区間</small></div>'
+  html +=
+    '<div class="card"><small>駅訪問率 ・ 手動登録</small><strong>' +
+    pct(visits, stations) +
+    '</strong>' +
+    visits +
+    ' / ' +
+    stations +
+    ' 駅</div>'
+  html +=
+    '<div class="actions">' +
+    btn('log', '生涯記録') +
+    btn('rideMap', '地図を見る', 'primary') +
+    '</div><div class="chips">' +
+    [
+      ['operatorName', '事業者'],
+      ['pref', '都道府県'],
+      ['line', '路線'],
+    ]
+      .map(([id, label]) => chip('by', id, label, id === by))
+      .join('') +
+    '</div>'
+  html += para(
+    '乗車した系統の営業キロを集計。距離未確認の区間も地図・区間数には反映されます。都道府県は駅位置から推定しています。',
+  )
+  html += [...group.entries()]
+    .sort((a, b) => b[1].done - a[1].done || b[1].km - a[1].km)
+    .map(([name, o]) => {
+      const l = by === 'line' ? present.lines.get(name) : null
+      const block =
+        '<span><b>' +
+        h(l ? l.name : name) +
+        '</b><small>' +
+        (l ? h(l.operatorName) + '　' : '') +
+        o.done +
+        ' / ' +
+        o.count +
+        ' 区間' +
+        (o.km ? '　' + km(o.used) + ' / ' + km(o.km) + ' km' : '') +
+        '</small></span>' +
+        (o.km ? (o.unknown ? '暫定 ' : '') + pct(o.used, o.km) : '<small>未集計</small>')
+      return l ? btn('findLine', block, 'row', l.id) : '<div class="row">' + block + '</div>'
+    })
+    .join('')
+  panel('stats', '乗りつぶし', html)
+}
+function log() {
+  panel(
+    'log',
+    '生涯の乗車記録',
+    para('訪問駅は駅の詳細画面から手動で登録できます。日付は記録ごとに変更できます。') +
+      (t.book.rides
+        .map((r, i) => {
+          const a = present.stations.get(r.from),
+            b = present.stations.get(r.to)
+          return (
+            '<div class="card"><b>' +
+            h(r.name) +
+            '</b>　' +
+            r.keys.length +
+            '区間' +
+            (a && b ? para(a.name + ' → ' + b.name) : '') +
+            '<label class="date">乗車日<input type="date" data-date="' +
+            i +
+            '" max="' +
+            day() +
+            '" value="' +
+            h(r.date) +
+            '"></label>' +
+            btn('delRide', '記録を削除', 'action', i) +
+            '</div>'
+          )
+        })
+        .join('') || para('まだ記録がありません。地図で路線を選び「乗車を記録」から追加できます。')) +
+      btn('stats', '統計へ'),
+  )
+}
+
+function menu() {
+  panel(
+    'menu',
+    '鉄路ノート',
+    row('city', '全国', '全国を表示', '', icon('fit')) +
+      row('starred', '', 'お気に入り', '駅・路線・保存した地点', icon('star')) +
+      row('stats', '', '乗りつぶし統計', '距離・訪問駅・事業者別の記録', icon('stats')) +
+      row('log', '', '生涯の乗車記録', '', icon('time')) +
+      row('offline', '', 'オフライン地図', '全国・過去年の保存と削除', icon('download')) +
+      row('share', '', 'この場所を共有', '', icon('share')) +
+      row('backup', '', '個人記録のバックアップ', '', icon('train')) +
+      row('about', '', 'データと出典', '収録範囲・注意事項', icon('info')),
+    '',
+    '',
+    '日本全国の鉄道路線図　/　β',
+  )
+}
+function toggle(key, label) {
+  return btn(
+    'toggle',
+    '<span>' + label + '</span><i class="switch ' + (t[key] ? 'on' : '') + '"></i>',
+    'row',
+    key,
+  )
+}
+function persistOptions() {
+  const { dark, major, north, english, kinds } = t
+  persist('options', { dark, major, north, english, kinds })
+}
+function layers() {
+  panel(
+    'layers',
+    '表示設定',
+    '<h3>表示する事業者</h3><div class="chips">' +
+      kinds.map((k) => chip('filter', k, k, t.kinds.includes(k))).join('') +
+      '</div>' +
+      toggle('major', '広域で幹線を太くする') +
+      toggle('english', '駅名を日英併記') +
+      toggle('dark', 'ダークモード') +
+      toggle('north', '北向きに固定') +
+      para('北向き固定を解除すると、2本指で回転できます。') +
+      row('time', '', '年代・旧線の重ね合わせ', '', icon('time')) +
+      row('offline', '', 'オフライン地図', '', icon('download')),
+  )
+}
+function timePanel() {
+  const years = [2020, 2021, 2022, 2023, 2024].filter((y) => hasFile('y' + y))
+  if (!years.length) return panel('time', '年代', para('過去のデータがありません。'))
+  panel(
+    'time',
+    '年代を比較',
+    '<div class="chips">' +
+      chip('compare', '0', '当時の路線図', !compare) +
+      chip('compare', '1', '現在に旧線を重ねる', compare) +
+      '</div><div class="card"><b id="yearText">' +
+      historyYear +
+      '年版</b><input type="range" aria-label="表示年" min="' +
+      years[0] +
+      '" max="2024" step="1" value="' +
+      historyYear +
+      '"></div><div class="actions">' +
+      btn('home', '現在に戻る') +
+      btn('applyYear', '表示する', 'primary') +
+      '</div>' +
+      para(
+        '現行版の基準日は2025年12月31日です。旧年版は国交省の原典路線名で表示。破線は旧線形と現行線形の差で、移設・資料の精度差も含みます。廃止認定や当時の運行を示すものではありません。',
+      ) +
+      para(
+        '初回は選択した年のデータを取得します（約' +
+          mb(catalogFiles('history').reduce((a, b) => a + b.bytes, 0) / years.length) +
+          '）。',
+      ),
+  )
+  sheet.querySelector('input').oninput = (e) => {
+    historyYear = +e.target.value
+    $('#yearText').textContent = historyYear + '年版'
+  }
+}
+async function year() {
+  const serial = ++request,
+    y = historyYear,
+    overlay = compare
+  toast('読み込み中…')
+  try {
+    const past = await unpack('y' + y)
+    if (serial !== request || mode !== 'time') return
+    changeNetwork(overlay ? present : network(past), overlay ? 2025 : y)
+    if (overlay) t.diff = past.diff
+    showFlag()
+    map.render()
+    toast(overlay ? '旧線候補を破線で表示します' : y + '年版に切り替えました')
+  } catch {
+    toast('この年のデータを取得できません')
+  }
+}
+const mb = (n) => (n / 1e6).toFixed(1) + ' MB'
+let saving = false
+async function offline() {
+  panel('offline', 'オフライン地図', para('保存状態を確認中…'))
+  const blocks = []
+  for (const group of ['map', 'history']) {
+    const files = catalogFiles(group)
+    if (!files.length) continue
+    const saved = await status(group).catch(() => false)
+    blocks.push(
+      '<div class="card"><b>' +
+        (group === 'map' ? '全国の路線図・駅検索' : '年代別データ 2020〜2024') +
+        '</b>' +
+        para(
+          mb(files.reduce((n, f) => n + f.bytes, 0)) + '　' + (saved ? '保存済み' : '未保存・更新あり'),
+        ) +
+        (saved
+          ? btn('remove', '保存データを削除', 'action', group)
+          : btn('save', icon('download') + '端末に保存', 'primary', group)) +
+        '</div>',
+    )
+  }
+  if (mode === 'offline')
+    body().innerHTML =
+      blocks.join('') +
+      '<div id="progress"></div>' +
+      para(
+        '通信環境の良い場所で保存してください。圏外で起動するには全国版が必要です。端末の空き容量によっては再保存が必要になることがあります。',
+      )
+}
+async function saveOffline(group) {
+  if (saving) return
+  saving = true
+  try {
+    await saveMap(group, (n, m) => {
+      if ($('#progress'))
+        $('#progress').innerHTML =
+          '<progress max="' + m + '" value="' + n + '"></progress>' + n + ' / ' + m
+    })
+    if (mode === 'offline') await offline()
+    toast('地図を保存しました')
+  } catch (e) {
+    toast('保存できませんでした。' + e.message)
+  } finally {
+    saving = false
+  }
+}
+let watchActive = false
+function gps() {
+  if (!navigator.geolocation) return toast('位置情報を利用できません')
+  if (watchActive && follow) {
+    navigator.geolocation.clearWatch(watch)
+    watchActive = false
+    pause()
+    t.gps = null
+    map.render()
+    return
+  }
+  const track = watchActive && !!t.gps
+  if (track) {
+    follow = true
+    $('#gps').classList.add('on')
+    t.view = { ...t.view, ...t.gps }
+    map.render()
+    toast('現在地を追従中')
+    return
+  }
+  if (watchActive) return
+  watchActive = true
+  toast('現在地を確認しています')
+  watch = navigator.geolocation.watchPosition(
+    ({ coords }) => {
+      const first = !t.gps
+      t.gps = { lat: coords.latitude, lon: coords.longitude, acc: coords.accuracy }
+      if (first || follow)
+        t.view = { ...t.view, lat: t.gps.lat, lon: t.gps.lon, z: Math.max(t.view.z, 12) }
+      if (first) toast('もう一度押すと現在地を追従します')
+      map.render()
+    },
+    () => {
+      pause()
+      watchActive = false
+      navigator.geolocation.clearWatch(watch)
+      toast('現在地を取得できません。位置情報の許可を確認してください')
+    },
+    { enableHighAccuracy: true, maximumAge: 10000, timeout: 15000 },
+  )
+}
+function about() {
+  panel(
+    'about',
+    '鉄路ノート　β',
+    para(
+      '基準日 ' +
+        net.date +
+        ' ／ ' +
+        net.lines.size.toLocaleString() +
+        ' 路線・系統 ／ ' +
+        net.stations.size.toLocaleString() +
+        ' 駅グループ',
+    ) +
+      para(
+        '旅客案内への補正は首都圏・関西の一部です。駅の順序・色・乗換・県名には推定を含みます。運休、直通、列車の停車駅や訪問先は各社の公式案内でご確認ください。',
+      ) +
+      para(
+        '営業キロ未確認の区間は距離と踏破率の対象外。駅訪問は手動です。個人の記録はこのブラウザ内に保存されます。',
+      ) +
+      '<h3>出典・加工</h3><p>国土交通省 <a href="https://nlftp.mlit.go.jp/ksj/" target="_blank" rel="noopener">国土数値情報</a>（鉄道 N02、行政区域 N03、湖沼 W09、空港 C28）、国土地理院 <a href="https://www.gsi.go.jp/kankyochiri/gm_jpn.html">地球地図日本</a>・<a href="https://maps.gsi.go.jp/development/vt_expt.html">地理院地図Vector</a> を鉄路ノートが加工。鉄道・行政区域は <a href="https://creativecommons.org/licenses/by/4.0/deed.ja">CC BY 4.0</a>。その他は原典ごとの利用条件に従います。</p>' +
+      para(
+        '都道府県の目安は Natural Earth、駅の英語・読みは Wikidata 等。旅客案内は事業者資料に基づく独自編集。',
+      ) +
+      '<a class="row" href="./sources.txt" target="_blank">出典と収録範囲の詳細 ↗</a>',
+  )
+}
+function gpsShare() {
+  const v = t.view,
+    u = new URL('./', location.href)
+  u.hash = [v.lon.toFixed(5), v.lat.toFixed(5), v.z.toFixed(2)].join(',')
+  panel(
+    'share',
+    'この場所を共有',
+    para(
+      '地図の中心と縮尺を共有します。現在地が中心の場合は場所が相手に伝わります。お気に入りや乗車記録は含みません。',
+    ) +
+      '<input id="url" readonly value="' +
+      h(u.href) +
+      '"><div class="actions">' +
+      btn('copy', 'URLをコピー') +
+      (navigator.share ? btn('send', '共有先を選択', 'primary') : '') +
+      '</div>',
+  )
+}
+function backup() {
+  panel(
+    'backup',
+    '個人記録のバックアップ',
+    para(
+      'お気に入り、訪問駅、乗車記録をJSONファイルに書き出します。機種変更やブラウザのデータ削除の前に保存してください。',
+    ) +
+      '<div class="actions">' +
+      btn('export', '書き出す', 'primary') +
+      btn('import', '読み込む') +
+      '</div>',
+  )
+}
+$('#import').onchange = async (e) => {
+  try {
+    const file = e.target.files[0]
+    if (!file) return
+    if (file.size > 20e6) throw Error()
+    const data = JSON.parse(await file.text())
+    if (data.schema !== 1 || !validBook(data.book)) throw Error()
+    if (confirm('今の個人記録を読み込んだファイルの内容で置き換えますか？')) {
+      t.book = data.book
+      update()
+      toast('個人記録を復元しました')
+    }
+  } catch {
+    toast('ファイルを確認してください')
+  } finally {
+    e.target.value = ''
+  }
+}
+function flip(list, id) {
+  const i = list.indexOf(id)
+  if (i < 0) list.push(id)
+  else list.splice(i, 1)
+}
+function close() {
+  dismiss()
+  showFlag()
+}
+function findLine(l) {
+  if (l) {
+    linePanel(l)
+    map.fit(l, innerHeight * 0.42)
+  }
+}
+function findStation(s) {
+  if (s) {
+    ensure(s.lines[0] || { kind: 'JR' })
+    go(s, 14)
+    station(s)
+  }
+}
+const handlers = {
+  close,
+  search,
+  menu,
+  layers,
+  gps,
+  about,
+  offline,
+  backup,
+  share: gpsShare,
+  stats: dashboard,
+  log,
+  time: timePanel,
+  applyYear: year,
+  home: () => home(false),
+  rides: () => {
+    home(true)
+    dashboard()
+  },
+  rideMap: () => home(true),
+  in: () => map.zoom(1),
+  out: () => map.zoom(-1),
+  north: () => {
+    t.view.a = 0
+    map.render()
+  },
+  city: (id) => {
+    close()
+    const [lon, lat, z] = cities[id]
+    go({
+      lon,
+      lat,
+      z:
+        id === '全国'
+          ? clamp(Math.log2((Math.min(innerWidth / 26, innerHeight / 31) * 360) / 256), 3.5, 5.8)
+          : z,
+    })
+  },
+  filter: (id) => {
+    if (t.kinds.length === 1 && t.kinds[0] === id) return toast('1種類以上選択してください')
+    flip(t.kinds, id)
+    persistOptions()
+    layers()
+    map.render()
+  },
+  toggle: (id) => {
+    t[id] = !t[id]
+    if (t.north) t.view.a = 0
+    theme()
+    persistOptions()
+    layers()
+    map.render()
+  },
+  line: (id) => linePanel(net.lines.get(id)),
+  station: (id) => findStation(net.stations.get(id)),
+  findLine: (id) => findLine(net.lines.get(id)),
+  findStation: (id) => findStation(net.stations.get(id)),
+  fit: () => {
+    if (oldView) {
+      t.view = oldView
+      oldView = null
+      map.render()
+    } else {
+      oldView = { ...t.view }
+      map.fit(t.selected, sheet.getBoundingClientRect().height)
+    }
+    linePanel(t.selected, true)
+  },
+  favorite: (id, b) => {
+    flip(t.book.favorites, id)
+    b.classList.toggle('fav')
+    update()
+  },
+  visit: (id) => {
+    flip(t.book.visits, id)
+    update()
+    station(net.stations.get(id))
+  },
+  starred: () => {
+    if (!live()) home()
+    starred()
+  },
+  savePlace: () => {
+    t.book.places.push({
+      ...where,
+      name: $('#placeName').value.trim() || '地点 ' + (t.book.places.length + 1),
+    })
+    update()
+    close()
+    toast('地点を保存しました')
+  },
+  placeGo: (id) => {
+    go(t.book.places[+id])
+    close()
+  },
+  placeDelete: (id) => {
+    if (confirm('保存した地点を削除しますか？')) {
+      t.book.places.splice(+id, 1)
+      update()
+      starred()
+    }
+  },
+  record,
+  paint: () => paint(false),
+  whole: () => paint(true),
+  paintSave: () => addRide([...t.mark]),
+  routeSave: () => {
+    const a = $('#from').value,
+      b = $('#to').value
+    addRide(routes(t.selected, a, b)[+($('#way')?.value || 0)], a, b)
+  },
+  kind: (id) => {
+    kind = id
+    dashboard()
+  },
+  by: (id) => {
+    by = id
+    dashboard()
+  },
+  delRide: (id) => {
+    if (confirm('この乗車記録を削除しますか？')) {
+      t.book.rides.splice(+id, 1)
+      update()
+      log()
+    }
+  },
+  save: saveOffline,
+  remove: async (id) => {
+    if (!saving && confirm('保存した地図を削除しますか？個人記録は残ります。')) {
+      await removeMap(id)
+      offline()
+    }
+  },
+  compare: (id) => {
+    compare = id === '1'
+    timePanel()
+  },
+  copy: async () => {
+    const input = $('#url')
+    input.select()
+    try {
+      await navigator.clipboard.writeText(input.value)
+      toast('コピーしました')
+    } catch {
+      toast('選択したURLをコピーしてください')
+    }
+  },
+  send: async () => {
+    try {
+      await navigator.share({ title: '鉄路ノート', url: $('#url').value })
+    } catch {}
+  },
+  export: () => {
+    const a = document.createElement('a')
+    a.href = URL.createObjectURL(
+      new Blob([JSON.stringify({ schema: 1, book: t.book })], { type: 'application/json' }),
+    )
+    a.download = 'tetsuro-' + day() + '.json'
+    a.click()
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000)
+  },
+  import: () => $('#import').click(),
+}
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-act]')
+  if (!b || !map) return
+  const { act, id } = b.dataset
+  if (t.edit && ['menu', 'layers', 'time', 'starred', 'search'].includes(act)) close()
+  handlers[act]?.(id, b)
+})
+document.addEventListener('change', (e) => {
+  if (e.target.dataset.date != null && e.target.checkValidity()) {
+    t.book.rides[+e.target.dataset.date].date = e.target.value
+    update()
+    toast('乗車日を更新しました')
+  }
+})
+addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && map) close()
+})
+addEventListener('pagehide', () => persist('view', t.view))
+async function startApp() {
+  if ('serviceWorker' in navigator)
+    navigator.serviceWorker
+      .register('./sw.js')
+      .catch(() => toast('オフライン機能を開始できませんでした'))
+  try {
+    await loadManifest()
+    const [raw, base] = await Promise.all([unpack('atlas'), unpack('base')])
+    net = present = network(raw)
+    map = new RailMap($('#map'), t, base, net, emit)
+    changeNetwork(net, 2025)
+    $('#load').hidden = true
+  } catch (err) {
+    console.error(err)
+    $('#load p').textContent = '地図を開けませんでした。通信環境を確認して再読み込みしてください。'
+    const retry = document.createElement('button')
+    retry.className = 'primary'
+    retry.textContent = '再読み込み'
+    retry.onclick = () => location.reload()
+    $('#load').append(retry)
+  }
+}
+startApp()
