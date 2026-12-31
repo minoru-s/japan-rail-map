@@ -42,19 +42,34 @@ export async function unpackUrl(url) {
 // The manifest tracks explicit selections, not just tiles that happen to be
 // present through overlapping regions. A pre-region cache was nationwide.
 const manifest = './offline-regions.json'
+// CacheStorage is origin-wide, even for separate Pages project paths.
+const ownPack = (request) => request.url.startsWith(new URL('data/', document.baseURI).href)
 async function savedGroups(c) {
   const record = await c.match(manifest)
   if (record) return new Set(await record.json())
-  return new Set((await c.keys()).length ? ['map'] : [])
+  return new Set((await c.keys()).some(ownPack) ? ['map'] : [])
 }
 const urlOf = (f) => new URL(f.url, document.baseURI).href
+
+// Called inside the same lock as the worker's update commit. A tab left
+// open across a data update must never prune a newer tab's saved files.
+async function ensureCurrentCatalog() {
+  const scope = new URL('./', document.baseURI).href
+  const state = await caches.open('tetsuro-releases-' + scope)
+  const record = await state.match(new URL('release.json', scope).href)
+  if (!record) return
+  const installed = (await record.json()).catalog
+  if (Object.keys(catalog).length !== Object.keys(installed).length ||
+      Object.keys(catalog).some((key) => installed[key]?.url !== catalog[key].url))
+    throw Error('ほかの画面で地図が更新されました。再読み込みしてください。')
+}
 
 export async function offlineStatus() {
   if (!window.caches || !navigator.serviceWorker) return {}
   const out = {}
   for (const name of ['map', 'history']) {
     const c = await caches.open(cacheName(name))
-    const urls = new Set((await c.keys()).map((r) => r.url))
+    const urls = new Set((await c.keys()).filter(ownPack).map((r) => r.url))
     const saved = name === 'map' ? await savedGroups(c) : new Set(urls.size ? ['history'] : [])
     for (const group of name === 'map' ? [name, ...Object.keys(regions)] : [name]) {
       const missing = catalogFiles(group).filter((f) => !urls.has(urlOf(f)))
@@ -71,10 +86,7 @@ async function commitGroups(c, groups) {
 }
 async function prune(c, groups) {
   const keep = new Set([...groups].flatMap((g) => catalogFiles(g).map(urlOf)))
-  if (!groups.has('history')) {
-    keep.add(new URL(manifest, document.baseURI).href)
-  }
-  for (const k of await c.keys()) if (!keep.has(k.url)) await c.delete(k)
+  for (const k of await c.keys()) if (ownPack(k) && !keep.has(k.url)) await c.delete(k)
 }
 export async function saveMap(group, progress) {
   if (!('serviceWorker' in navigator) || !window.caches) throw Error('HTTPSで開いてください')
@@ -82,6 +94,7 @@ export async function saveMap(group, progress) {
     navigator.serviceWorker.ready,
     new Promise((_, no) => setTimeout(() => no(Error('起動準備中です。再読み込みしてください')), 8000)),
   ])
+  await ensureCurrentCatalog()
   const files = catalogFiles(group), c = await caches.open(cacheName(group))
   if (!files.length) throw Error('地図がありません')
   const groups = group === 'history' ? new Set() : await savedGroups(c)
@@ -107,11 +120,11 @@ export async function saveMap(group, progress) {
   await prune(c, groups)
 }
 export async function removeMap(group) {
-  if (group === 'history') return caches.delete(cacheName(group))
+  await ensureCurrentCatalog()
   const c = await caches.open(cacheName(group))
-  const groups = await savedGroups(c)
+  const groups = group === 'history' ? new Set() : await savedGroups(c)
   groups.delete(group)
-  if (!groups.size) return caches.delete(cacheName(group))
-  await commitGroups(c, groups)
+  if (groups.size) await commitGroups(c, groups)
+  else if (group !== 'history') await c.delete(manifest)
   await prune(c, groups)
 }

@@ -1,3 +1,4 @@
+import { updateManager } from './updates.js'
 import {
   passengerOperator, operatorDetail, operatorLabels, routeName, lineSubtitle, hasSkytreeSection,
 } from './passenger-names.js'
@@ -100,9 +101,12 @@ function update() {
   t.done = covered(t.book)
   map.render()
 }
+const appIcon = () => t.dark ? './icon-192-dark.png' : './icon-192.png'
 function theme() {
   document.documentElement.classList.toggle('dark', t.dark)
   $('meta[name=theme-color]').content = t.dark ? '#162334' : '#f8faf8'
+  $('link[rel=icon]').href = t.dark ? './favicon-dark.png' : './favicon.png'
+  $('#load img').src = appIcon()
 }
 theme()
 function toast(s) {
@@ -154,7 +158,7 @@ function panel(key, title, body, extra = '', cls = '', sub = '') {
   sheet.innerHTML =
     (key === 'station' ? grabber : '') +
     '<div class="bar">' +
-    (key === 'menu' ? '<img src="./icon.svg" alt="" width="44" height="44">' : '') +
+    (key === 'menu' ? '<img src="' + appIcon() + '" alt="" width="44" height="44">' : '') +
     (key === 'search'
       ? '<label class="search-field">' + icon('search') + '<input type="search" id="query" placeholder="駅・路線・駅番号・列車" aria-label="駅名・路線名・駅番号・列車名"></label>'
       : '<h2>' + h(title) + (sub ? '<small>' + h(sub) + '</small>' : '') + '</h2>') +
@@ -903,13 +907,13 @@ function log() {
 function menu() {
   panel(
     'menu',
-    '鉄路ノート',
+    'シンプル路線図',
     row('city', '全国', '全国を表示', '', icon('fit')) +
       row('showServices', '', '列車の停車駅', '種別・他社線への直通', icon('train')) +
       row('starred', '', 'お気に入り', 'エリア・駅・路線・地点', icon('star')) +
       row('stats', '', '乗りつぶし統計', '距離・訪問駅・事業者別の記録', icon('stats')) +
       row('log', '', '生涯の乗車記録', '', icon('time')) +
-      row('offline', '', 'オフライン地図', '全国・地域別・過去年の保存と削除', icon('download')) +
+      row('offline', '', 'オフライン地図', updates.available ? '更新があります' : '全国・地域別・過去年の保存と削除', icon('download')) +
       row('share', '', 'この場所を共有', '', icon('share')) +
       row('backup', '', '個人記録のバックアップ', '', icon('train')) +
       row('about', '', 'データと出典', '収録範囲・注意事項', icon('info')),
@@ -995,6 +999,8 @@ async function year() {
 }
 const mb = (n) => (n / 1e6).toFixed(1) + ' MB'
 let saving = false
+const updates = updateManager({ open: offline, toast, saving: () => saving })
+const offlineLock = (work) => navigator.locks ? navigator.locks.request('tetsuro-offline', work) : work()
 async function offline() {
   panel('offline', 'オフライン地図', para('保存状態を確認中…'))
   const state = await offlineStatus().catch(() => ({}))
@@ -1008,23 +1014,25 @@ async function offline() {
       (bytes || !selected ? btn('save', bytes ? (selected ? '更新' : '保存') : '個別に保持', 'primary', group) : '') +
       (selected ? btn('remove', '削除', 'action', group) : '') + '</div>'
   }
-  body().innerHTML = '<div id="progress" role="status"></div>' +
+  body().innerHTML = '<section id="release" aria-label="アプリと地図の更新" aria-live="polite"></section>' +
+    '<div id="progress" role="status"></div>' +
     card('map', '全国の路線図・駅検索') +
     '<h3>地域を選んで保存</h3>' +
     para('最初の地域には全国の概略図と駅検索を含みます。2つ目からは追加で必要な容量を表示します。') +
     Object.keys(regions).map((g) => card(g, g)).join('') +
     '<h3>過去の地図</h3>' + card('history', '年代別データ 2020〜2024') +
     para('圏外での起動には全国版または1地域以上の保存が必要です。地域外は概略表示になります。共有するデータは最後の地域を削除するまで残ります。')
+  updates.draw()
 }
 async function saveOffline(group) {
   if (saving) return
   saving = true
   try {
-    await saveMap(group, (n, m) => {
+    await offlineLock(() => saveMap(group, (n, m) => {
       if ($('#progress'))
         $('#progress').innerHTML =
           '<progress max="' + m + '" value="' + n + '"></progress>' + n + ' / ' + m
-    })
+    }))
     if (mode === 'offline') await offline()
     toast('地図を保存しました')
   } catch (e) {
@@ -1077,7 +1085,7 @@ function gps() {
 function about() {
   panel(
     'about',
-    '鉄路ノート　β',
+    'シンプル路線図　β',
     para(
       '基準日 ' +
         net.date +
@@ -1097,10 +1105,11 @@ function about() {
         '営業キロ未収録の区間は距離と踏破率の対象外。JRの駅間距離は補助資料による暫定値を含みます。駅訪問は手動です。個人の記録はこのブラウザ内に保存されます。',
       ) +
       '<p>駅番号と公式リンクは確認できた駅に表示します。個別ページがない場合は路線案内を表示します。リンク先は地図の基準日以降の変更を含みます。</p><p>路線色は各社の路線記号や公式路線図を参考にしています。PDF・画像からの近似色を含みます。出典のない路線は仮の配色で、過去の地図にも現在の色を使っています。</p>' +
-      '<h3>出典・加工</h3><p>国土交通省 <a href="https://nlftp.mlit.go.jp/ksj/" target="_blank" rel="noopener">国土数値情報</a>（鉄道 N02、行政区域 N03、湖沼 W09、空港 C28）、国土地理院 <a href="https://www.gsi.go.jp/kankyochiri/gm_jpn.html">地球地図日本</a>・<a href="https://maps.gsi.go.jp/development/vt_expt.html">地理院地図Vector</a> を鉄路ノートが加工。鉄道・行政区域は <a href="https://creativecommons.org/licenses/by/4.0/deed.ja">CC BY 4.0</a>。その他は原典ごとの利用条件に従います。</p>' +
+      '<h3>出典・加工</h3><p>国土交通省 <a href="https://nlftp.mlit.go.jp/ksj/" target="_blank" rel="noopener">国土数値情報</a>（鉄道 N02、行政区域 N03、湖沼 W09、空港 C28）、国土地理院 <a href="https://www.gsi.go.jp/kankyochiri/gm_jpn.html">地球地図日本</a>・<a href="https://maps.gsi.go.jp/development/vt_expt.html">地理院地図Vector</a> をシンプル路線図が加工。鉄道・行政区域は <a href="https://creativecommons.org/licenses/by/4.0/deed.ja">CC BY 4.0</a>。湖沼・空港は<a href="https://nlftp.mlit.go.jp/ksj/other/agreement_02.html" target="_blank" rel="noopener">国土数値情報の旧約款準拠版</a>に基づき使用しています。位置や時点のずれ、欠落があるため、測量・航法・各種証明には使用しないでください。</p>' +
       para(
         '都道府県の目安は Natural Earth、駅の英語・読みは Wikidata 等。旅客案内は事業者資料に基づく独自編集。',
       ) +
+      '<p>JR在来線の暫定営業キロは日本語版ウィキペディアの各記事を基にシンプル路線図が加工しました（<a href="https://creativecommons.org/licenses/by-sa/4.0/deed.ja">CC BY-SA 4.0</a>）。各記事の版と執筆者へのリンクは出典の詳細に掲載しています。</p>' +
       '<a class="row" href="./sources.txt" target="_blank">出典と収録範囲の詳細 ↗</a>',
   )
 }
@@ -1339,12 +1348,19 @@ const handlers = {
       log()
     }
   },
+  checkUpdate: updates.check,
+  updateDetails: updates.open,
+  applyUpdate: updates.apply,
+  later: () => {
+    updates.defer()
+    if (mode === 'offline') close()
+  },
   save: saveOffline,
   remove: async (id) => {
     if (saving || !confirm('選択した地図の保存を解除しますか？ ほかの保存地域と乗車記録は残ります。')) return
     saving = true
     try {
-      await removeMap(id)
+      await offlineLock(() => removeMap(id))
       if (mode === 'offline') await offline()
     } catch {
       toast('地図を削除できませんでした')
@@ -1368,7 +1384,7 @@ const handlers = {
   },
   send: async () => {
     try {
-      await navigator.share({ title: '鉄路ノート', url: $('#url').value })
+      await navigator.share({ title: 'シンプル路線図', url: $('#url').value })
     } catch {}
   },
   export: () => {
@@ -1384,7 +1400,8 @@ const handlers = {
 }
 document.addEventListener('click', (e) => {
   const b = e.target.closest('[data-act]')
-  if (!b || !map) return
+  if (!b || (!map && !b.closest('#load #release'))) return
+  if (updates.applying) return toast('更新しています。完了後に再読み込みします')
   const { act, id } = b.dataset
   if (t.edit && ['menu', 'layers', 'time', 'starred', 'search'].includes(act)) close()
   handlers[act]?.(id, b)
@@ -1423,9 +1440,18 @@ async function startApp() {
     t.book = reconcileBook(t.book, present)
     map = new RailMap($('#map'), t, base, net, emit)
     changeNetwork(net, 2025)
+    updates.start()
   } catch (err) {
     console.error(err)
     $('#load p').textContent = '地図を開けませんでした。通信環境を確認して再読み込みしてください。'
+    // An older, unsaved map pack may have disappeared from the server.
+    // Keep the update controls reachable even when the map cannot start.
+    const release = document.createElement('section')
+    release.id = 'release'
+    release.setAttribute('aria-label', 'アプリと地図の更新')
+    release.setAttribute('aria-live', 'polite')
+    $('#load').append(release)
+    updates.start()
     const retry = document.createElement('button')
     retry.className = 'primary'
     retry.textContent = '再読み込み'
