@@ -126,6 +126,8 @@ def pan_test(page, rotated=False):
     tap_label(page)
     if not rotated and result["worker"]:
         large_motion_test(page)
+    if not rotated:
+        station_density_test(page)
     page.evaluate("""async () => {
       const {map,initial,idle}=window.testRailMap
       map.state.north=true
@@ -136,6 +138,39 @@ def pan_test(page, rotated=False):
       delete window.testRailMap
       await new Promise(resolve=>requestAnimationFrame(resolve))
     }""")
+
+
+def station_density_test(page):
+    result = page.evaluate("""async () => {
+      const {map,idle}=window.testRailMap
+      const names=async (lon,lat,z)=>{
+        map.state.view={lon,lat,z,a:0}
+        map.render()
+        await idle()
+        const labels=map.labels.filter(([x,y,X,Y,s])=>!s.edges &&
+          x+X>0 && x+X<innerWidth*2 && y+Y>0 && y+Y<innerHeight*2)
+        for(const [i,[x,y,X,Y,s]] of labels.entries()) {
+          for(const [u,v,U,V,d] of labels.slice(0,i)){
+            if(x<U && X>u && y<V && Y>v)throw Error('Overlapping labels: '+s.name+' / '+d.name)
+          }
+        }
+        return labels.map(([x,y,X,Y,s])=>s.name)
+      }
+      const bay=await names(136.85,35.022,9.17)
+      await names(137.45,35.022,9.17)
+      const back=await names(136.85,35.022,9.17)
+      if(bay.join()!==back.join())throw Error('Ise Bay station names changed during a pan')
+      return {bay, region:(await names(136.85,35.022,8.45)).length,
+        aroundNagoya:(await names(136.89,35.17,10.3)).length,
+        sapporo:await names(141.36,43.05,8.8),
+        tokyo:(await names(139.73,35.657,9.17)).length}
+    }""")
+    assert {"名古屋", "岐阜", "大垣", "亀山", "犬山", "伊勢中川", "中部国際空港"} <= set(result["bay"]), result
+    assert "神戸" not in result["bay"] and 20 <= len(result["bay"]) <= 45, result
+    assert result["region"] >= 15 and result["aroundNagoya"] >= 20, result
+    assert {"札幌", "小樽"} <= set(result["sapporo"]), result
+    assert 22 <= result["tokyo"] <= 70, result
+    print("Station labels:", {k:len(v) if isinstance(v,list) else v for k,v in result.items()}, flush=True)
 
 
 def large_motion_test(page):
