@@ -24,7 +24,9 @@ self.addEventListener('fetch', (event) => {
   const req = event.request
   if (req.method !== 'GET' || !req.url.startsWith(scope)) return
   const url = new URL(req.url)
-  const key = req.mode === 'navigate' ? new URL('index.html', scope).href : url.href
+  const home = new URL('index.html', scope)
+  const isHome = url.pathname === new URL(scope).pathname || url.pathname === home.pathname
+  const key = req.mode === 'navigate' && isHome ? home.href : url.href
   event.respondWith(
     (async () => {
       const cache = await caches.open(shell)
