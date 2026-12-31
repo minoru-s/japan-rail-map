@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import { gzipSync } from 'node:zlib'
 import { createHash } from 'node:crypto'
+import { regions, catalogFiles } from '../src/assets.js'
 import { km } from './km.mjs'
 const out = 'dist/',
   src = 'public/data/'
@@ -13,9 +14,12 @@ fs.mkdirSync(out + 'data', { recursive: true })
 for (const p of [
   'src',
   'index.html',
-  'icon.svg',
   'icon-192.png',
+  'icon-192-dark.png',
   'icon-512.png',
+  'apple-touch-icon.png',
+  'favicon.png',
+  'favicon-dark.png',
   'manifest.webmanifest',
 ])
   fs.cpSync(p, out + p, { recursive: true })
@@ -135,12 +139,30 @@ const shell = fs
   .readdirSync(out, { recursive: true })
   .map((f) => f.replaceAll('\\', '/'))
   .filter((f) => !f.startsWith('data/') && fs.statSync(out + f).isFile())
-const sw = fs.readFileSync('scripts/sw.js', 'utf8')
-const version = hash(sw + shell.map((f) => hash(fs.readFileSync(out + f))).join())
-fs.writeFileSync(
-  out + 'sw.js',
-  sw.replace('__VERSION__', version).replace(/['"]__SHELL_FILES__['"]/, stringify(shell)),
-)
+// The same beta version can have several data-only or display-only releases.
+const release = {
+  schema: 1,
+  version: JSON.parse(fs.readFileSync('package.json', 'utf8')).version,
+  files: Object.fromEntries(shell.sort().map((path) => {
+    const body = fs.readFileSync(out + path)
+    const file = { hash: createHash('sha256').update(body).digest('hex'), bytes: body.length }
+    // Preview hosting can insert its own tags outside the app's markup.
+    if (path === 'index.html') {
+      const html = body.toString()
+      const content = html.slice(html.indexOf('<canvas'), html.lastIndexOf('src="./src/app.js"></script>'))
+      file.uiHash = createHash('sha256').update(content).digest('hex')
+    }
+    return [path, file]
+  })),
+  catalog: files,
+  groups: {},
+}
+const keys = new Map(Object.entries(files).map(([key, entry]) => [entry, key]))
+for (const group of ['map', 'history', ...Object.keys(regions)])
+  release.groups[group] = catalogFiles(group, files).map((f) => keys.get(f))
+const version = hash(stringify(release))
+fs.writeFileSync(out + 'release.json', stringify({ ...release, id: version }))
+fs.copyFileSync('scripts/sw.js', out + 'sw.js')
 for (const g of ['map', 'history'])
   console.log(
     g,
