@@ -1,0 +1,17 @@
+{
+  "name": "japan-rail-map",
+  "private": true,
+  "type": "module",
+  "version": "0.1.0",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "refresh": "node scripts/build.mjs --refresh",
+    "prestart": "npm run build",
+    "start": "node scripts/serve.mjs",
+    "test": "node --test tests/*.test.mjs",
+    "smoke": "python3 tests/smoke.py"
+  }
+}
