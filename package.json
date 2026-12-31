@@ -2,7 +2,7 @@
   "name": "japan-rail-map",
   "private": true,
   "type": "module",
-  "version": "0.1.0",
+  "version": "0.1.0-beta",
   "engines": {
     "node": ">=22"
   },

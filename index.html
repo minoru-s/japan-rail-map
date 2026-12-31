@@ -4,10 +4,11 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
     <meta name="theme-color" content="#f8faf8" />
-    <title>鉄路ノート — 全国鉄道路線図</title>
+    <meta name="apple-mobile-web-app-title" content="シンプル路線図" />
+    <title>シンプル路線図 — 全国鉄道路線図</title>
     <link rel="manifest" href="./manifest.webmanifest" />
-    <link rel="icon" href="./icon.svg" />
-    <link rel="apple-touch-icon" href="./icon-192.png" />
+    <link rel="icon" type="image/png" sizes="32x32" href="./favicon.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png" />
     <link rel="stylesheet" href="./src/style.css" />
   </head>
   <body>
@@ -45,9 +46,13 @@
     <button id="credit" data-act="about">国土数値情報・国土地理院 加工</button>
     <div id="flag" hidden></div>
     <section id="sheet" aria-label="地図の詳細" hidden></section>
+    <aside id="update-notice" aria-label="更新のお知らせ" hidden>
+      <button data-act="updateDetails"><i data-i="download"></i><span role="status">更新があります</span><i data-i="chevron"></i></button>
+      <button data-act="later">あとで</button>
+    </aside>
     <div id="toast" role="status" hidden></div>
     <div id="load">
-      <img src="./icon.svg" alt="" width="66" height="66" /><b>鉄路ノート</b>
+      <img src="./icon-192.png" alt="" width="66" height="66" /><b>シンプル路線図</b>
       <p>路線図を読み込んでいます…</p>
     </div>
     <input type="file" id="import" hidden accept="application/json" />
