@@ -39,14 +39,29 @@ export const company = (o) =>
 export const empty = () => ({ rides: [], visits: [], favorites: [], places: [] })
 export const covered = (book) => new Set(book.rides.flatMap((r) => r.keys))
 export const stationPriority = new Set(
-  '東京 新宿 池袋 品川 上野 大宮 横浜 川崎 千葉 新橋 渋谷 秋葉原 北千住 大阪 梅田 天王寺 京都 名古屋 札幌 仙台 広島 博多 福岡空港 鹿児島中央 函館 小田原 浜松 静岡 三島 岡山 金沢 長野 長崎 熊本 旭川 青森 盛岡 福島 新潟 神戸 三ノ宮 津 桑名 四日市 近鉄四日市 伊勢市 松阪 松山 奈良 高松 姫路 那覇空港 松本 豊橋 敦賀 富山 高崎 山形 宇都宮 小倉 釧路 高知 徳島 宮崎 和歌山 鳥取 甲府 秋田 松江'.split(
+  '水戸 岐阜 大津 新山口 佐賀 大分 東京 新宿 池袋 品川 上野 大宮 横浜 川崎 千葉 新橋 渋谷 秋葉原 北千住 大阪 梅田 天王寺 京都 名古屋 札幌 仙台 広島 博多 福岡空港 鹿児島中央 函館 小田原 浜松 静岡 三島 岡山 金沢 長野 長崎 熊本 旭川 青森 盛岡 福島 新潟 神戸 三ノ宮 津 桑名 四日市 近鉄四日市 伊勢市 松阪 松山 奈良 高松 姫路 那覇空港 松本 豊橋 敦賀 富山 高崎 山形 宇都宮 小倉 釧路 高知 徳島 宮崎 和歌山 鳥取 甲府 秋田 松江'.split(
     ' ',
   ),
 )
+// Only the intended hub gets the national-scale boost, e.g. 神戸 in Hyogo.
+const hubPrefectures = new Map(
+  Object.entries({
+    大宮: '埼玉県',
+    長崎: '長崎県',
+    福島: '福島県',
+    神戸: '兵庫県',
+    松山: '愛媛県',
+    高松: '香川県',
+    小倉: '福岡県',
+  }),
+)
+function hubWeight({ name, pref }) {
+  return stationPriority.has(name) && (!hubPrefectures.has(name) || hubPrefectures.get(name) === pref)
+    ? 12
+    : 0
+}
 export function network(raw) {
-  const stations = new Map(
-    raw.stations.map((s) => [s.id, { ...s, lines: [], weight: stationPriority.has(s.name) ? 12 : 0 }]),
-  )
+  const stations = new Map(raw.stations.map((s) => [s.id, { ...s, lines: [], weight: hubWeight(s) }]))
   const lines = new Map(),
     edges = new Map()
   for (const line of raw.lines) {

@@ -114,6 +114,93 @@ export function paintData(net) {
   }
 }
 
+// Regional centers that would otherwise be treated like one-line local stops.
+// This affects map placement only, not search order, stop counts or ride data.
+const regionalCenters = new Set(
+  '小樽 稚内 北見 帯広 倶知安 東室蘭 酒田 鶴岡 成田 茂原 土浦 つくば 佐原 茅野 高山 下呂 中津川 尾張一宮 豊田市 東岡崎 半田 出雲市 尾道 坂出 宇和島 今治 新居浜 延岡 佐伯'.split(
+    ' ',
+  ),
+)
+
+// [minimum rank, zoom for a marker, zoom for a name even in dense areas].
+// Actual text must still fit the collision grid at every zoom.
+const levels = [
+  [14, 3.5, 3.5],
+  [12, 5.5, 6.1],
+  [5, 7.6, 8.6],
+  [4, 8, 8.95],
+  [3, 9.55, 9.7],
+  [2, 9.8, 10.55],
+  [1, 10.9, 11.4],
+]
+// [zoom, minimum rank, desired spacing in CSS pixels].
+// Each pass fills gaps without displacing any of the previous choices.
+const fillLevels = [
+  [4.25, 12, 14],
+  [5.5, 5, 58],
+  [6.5, 3, 56],
+  [7.25, 2, 60],
+  [8, 2, 54],
+  [8.5, 1.25, 54],
+  [8.75, 3, 23],
+  [9, 1.25, 49],
+  [9.5, 1, 61],
+  [9.95, 1, 46],
+  [10.35, 1, 42],
+  [10.8, 1, 36],
+  [11.1, 1, 28],
+]
+
+// Work in projected world coordinates once per network, independent of the
+// viewport, rotation, device density and detail tile availability.
+function stationLevels(stations) {
+  for (const s of stations) {
+    const airport = s.terminal && (/空港$/.test(s.name) || s.name.startsWith('羽田空港'))
+    s.rank = Math.max(
+      s.weight + (s.terminal ? 0.25 : 0),
+      airport ? 3.5 : regionalCenters.has(s.name) ? 2.5 : 1,
+    )
+    const [, marker, label] = levels.find(([min]) => s.rank >= min)
+    s.labelZoom = label
+    s.markerZoom = marker
+  }
+  const ranked = stations.sort((a, b) => b.rank - a.rank)
+  for (const [z, minRank, gap] of fillLevels) {
+    const unit = (2 ** z * 256) / (360 * gap)
+    const cells = new Map()
+    const key = (u, v) => u * 65536 + v
+    const add = (s) => {
+      const k = key(Math.floor(s.lon * unit), Math.floor(s.y * unit))
+      if (!cells.has(k)) cells.set(k, [])
+      cells.get(k).push(s)
+    }
+    for (const s of ranked) {
+      if (s.rank < minRank) break
+      if (s.labelZoom <= z) add(s)
+    }
+    station: for (const s of ranked) {
+      if (s.rank < minRank) break
+      if (s.labelZoom <= z) continue
+      const x = Math.floor(s.lon * unit),
+        y = Math.floor(s.y * unit)
+      for (let u = x - 1; u <= x + 1; u++)
+        for (let v = y - 1; v <= y + 1; v++) {
+          const neighbors = cells.get(key(u, v))
+          if (!neighbors) continue
+          for (const p of neighbors) {
+            const dx = (s.lon - p.lon) * unit,
+              dy = (s.y - p.y) * unit
+            if (dx * dx + dy * dy < 1) continue station
+          }
+        }
+      s.labelZoom = z
+      s.markerZoom = Math.min(s.markerZoom, z)
+      add(s)
+    }
+  }
+  return ranked
+}
+
 function prepare({ lines, ranked, walks = [] }) {
   const stations = new Map(ranked.map((s) => [s.id, { ...s, y: my(s.lat), lines: [] }]))
   const geoms = []
@@ -138,7 +225,7 @@ function prepare({ lines, ranked, walks = [] }) {
   return {
     walks,
     lines: new Map(lines.map((l) => [l.id, l])),
-    ranked: [...stations.values()],
+    ranked: stationLevels([...stations.values()]),
     stations,
     geoms,
   }
@@ -396,7 +483,6 @@ export class MapPainter {
           ...net.ranked.filter((s) => !s.lines.includes(lead)),
         ]
       : net.ranked
-    const threshold = z < 6 ? 14 : z < 8 ? 12 : z < 9.8 ? 5 : z < 11 ? 2 : 0
     const visible = (s) =>
       s &&
       Math.abs(s.lon - lon) < rx + 320 / k &&
@@ -438,11 +524,12 @@ export class MapPainter {
     // Reserve station centers first so that a later marker cannot cover an earlier name.
     const candidates = []
     for (const s of list) {
+      if (!lead && s !== t.focus && z < s.markerZoom) continue
       if (!visible(s)) continue
       const [x, y] = P(s.lon, s.y)
       if (x < -pad - 216 || x > w + pad + 216 || y < -pad - 96 || y > h + pad + 96) continue
       const active = s === t.focus || s.lines.includes(lead)
-      if (!active && (s.weight < threshold || (lead && z < 11.3))) continue
+      if (lead && !active && (z < s.markerZoom || z < 11.3)) continue
       if (
         z < 8.6 &&
         active &&
@@ -511,7 +598,7 @@ export class MapPainter {
         stops.push([x, y, s])
       }
       if (faded && z < 12.5) continue
-      if (!active && s.weight < (z < 7 ? 14 : z < 9 ? 12 : z < 10.8 ? 4 : z < 11.65 ? 2 : 0)) continue
+      if (!active && z < s.labelZoom) continue
       const size = Math.round(clamp(z * 0.7 + 4, 10, 15) + (major ? 3 : hot ? 1 : 0))
       const en = t.english && s.en
       const ft = (hot ? '700 ' : '500 ') + size + 'px ' + font
@@ -536,6 +623,7 @@ export class MapPainter {
         ]
         const options = active && z < 11.5 ? [...vertical, ...side] : [...side, ...vertical]
         options.push([gap, -gap - th], [-gap - tw, gap])
+        if (z >= 11.3) options.push([-gap - tw, -gap - th], [gap, gap])
         if (z > 11 && s.peers) {
           // Prefer the side away from the walking link, independent of pan.
           const priority = ([u, v]) =>
