@@ -424,6 +424,13 @@ def smoke(browser, proc):
         expect(page.locator("#map")).to_be_visible()
         page.wait_for_function("() => !!navigator.serviceWorker.controller")
 
+    def shared_view():
+        action("menu").tap()
+        action("share").tap()
+        url = page.locator("#url").input_value()
+        action("close").tap()
+        return url
+
     try:
         page.goto(ORIGIN + "/")
         ready()
@@ -446,6 +453,20 @@ def smoke(browser, proc):
         action("close").tap()
         print("PASS: saved eight Ginza line sections and a separate station visit", flush=True)
 
+        action("search").tap()
+        expect(action("city")).to_have_text("全国 札幌 仙台 東京 横浜 名古屋 京都 大阪 広島 福岡 那覇".split())
+        action("city", "名古屋").tap()
+        page.locator("#map").press("ArrowRight")  # Save a custom center and fractional zoom.
+        saved = shared_view()
+        assert saved.endswith(",12.40"), saved
+        action("starred").tap()
+        action("addArea").tap()
+        page.locator("#placeName").fill("名古屋周辺")
+        action("savePlace").tap()
+        expect(page.locator("#sheet")).to_be_hidden()
+        action("search").tap()
+        action("city", "仙台").tap()
+
         action("menu").tap()
         action("offline").tap()
         for group in ("map", "history"):
@@ -461,6 +482,15 @@ def smoke(browser, proc):
         proc.wait(timeout=5)
         page.reload(wait_until="domcontentloaded")
         ready()
+        for source in ("search", "starred"):
+            assert shared_view() != saved
+            action(source).tap()
+            action("placeGo").filter(has_text="名古屋周辺").tap()
+            expect(page.locator("#sheet")).to_be_hidden()
+            assert shared_view() == saved, source
+            action("search").tap()
+            action("city", "東京").tap()
+        print("PASS: offline favorite area restores center and zoom from search and favorites", flush=True)
         for query, names in [("名古屋", ["名古屋", "近鉄名古屋", "名鉄名古屋"]), ("四日市", ["近鉄四日市", "四日市"])]:
             page.locator("#search").tap()
             page.locator("#query").fill(query)
