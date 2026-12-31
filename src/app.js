@@ -1,7 +1,8 @@
 import { serviceIndex, serviceRide } from './services.js'
-import { stationResources } from './official.js'
+import {
+  badge, stationContent, visitLabel, switchStationTab, bindStationSheet, grabber, resizeStation,
+} from './station-ui.js'
 import { searchNetwork, stationSubtitle } from './search.js'
-import { stationStyle } from './branding.js'
 import { RailMap } from './map.js'
 import { icon } from './icons.js'
 import {
@@ -27,6 +28,7 @@ import {
   norm,
   esc as h,
 } from './model.js'
+document.querySelectorAll('[data-i]').forEach((el) => (el.outerHTML = icon(el.dataset.i)))
 const $ = (q) => document.querySelector(q),
   sheet = $('#sheet')
 function read(key, fallback) {
@@ -123,26 +125,6 @@ const row = (act, id, s, sub = '', ic = '') =>
     id,
   )
 const chip = (act, id, s, on) => btn(act, h(s), 'chip' + (on ? ' on' : ''), id)
-const badge = (l, id) => {
-  const { color, code } = stationStyle(l, id)
-  const numbers = (l.numbers?.[id] || code || '').split('・')
-  return numbers
-    .map((text) => {
-      const ink =
-        numbers.length > 1
-          ? l.brand?.sections.find((s) => s.code && text.startsWith(s.code))?.color || color
-          : color
-      const shape = !text
-        ? 'dot'
-        : l.solidBadge
-          ? 'solid'
-          : code?.length === 1 && text.length <= 3
-            ? 'circle'
-            : ''
-      return '<em class="badge ' + shape + '" style="--line:' + ink + '">' + h(text) + '</em>'
-    })
-    .join('')
-}
 const lrow = (l, id) => row('line', l.id, l.name, l.operatorName, badge(l, id))
 const srow = (s, l) =>
   row(
@@ -153,15 +135,25 @@ const srow = (s, l) =>
     l ? badge(l, s.id) : icon('pin'),
   )
 const para = (s) => '<p>' + h(s) + '</p>'
+let unbindStation
+function clearStationSheet() {
+  unbindStation?.()
+  unbindStation = null
+}
 function panel(key, title, body, extra = '', cls = '', sub = '') {
+  clearStationSheet()
   mode = key
+  sheet.dataset.mode = key
+  sheet.setAttribute('aria-label', title || '検索')
   sheet.className = cls || (['line', 'station', 'choose'].includes(key) ? 'peek' : '')
   sheet.hidden = false
   document.body.classList.add('panel')
   sheet.innerHTML =
+    (key === 'station' ? grabber : '') +
     '<div class="bar">' +
+    (key === 'menu' ? '<img src="./icon.svg" alt="" width="44" height="44">' : '') +
     (key === 'search'
-      ? '<input type="search" id="query" placeholder="駅名・路線名・駅番号・列車名" aria-label="駅名・路線名・駅番号・列車名">'
+      ? '<label class="search-field">' + icon('search') + '<input type="search" id="query" placeholder="駅・路線・駅番号・列車" aria-label="駅名・路線名・駅番号・列車名"></label>'
       : '<h2>' + h(title) + (sub ? '<small>' + h(sub) + '</small>' : '') + '</h2>') +
     extra +
     '<button data-act="close" aria-label="閉じる">' +
@@ -172,6 +164,7 @@ function panel(key, title, body, extra = '', cls = '', sub = '') {
 }
 const body = () => sheet.querySelector('.body')
 function dismiss(reset = true) {
+  clearStationSheet()
   sheet.hidden = true
   mode = ''
   document.body.classList.remove('panel')
@@ -203,11 +196,11 @@ function showFlag() {
     : t.diff
       ? '現在 ＋ ' + historyYear + '年の旧線候補'
       : t.year + '年の路線図'
-  for (const b of document.querySelectorAll('#dock button'))
-    b.classList.toggle(
-      'active',
-      b.dataset.act === (!live() || t.diff ? 'time' : t.riding ? 'rides' : 'home'),
-    )
+  for (const b of document.querySelectorAll('#dock button')) {
+    const active = b.dataset.act === (!live() || t.diff ? 'time' : t.riding ? 'rides' : 'home')
+    b.classList.toggle('active', active)
+    b.setAttribute('aria-current', active ? 'page' : 'false')
+  }
 }
 function changeNetwork(n, y) {
   dismiss()
@@ -347,7 +340,7 @@ function fav(id) {
   return live()
     ? '<button data-act="favorite" data-id="' +
         h(id) +
-        '" aria-label="お気に入り" class="' +
+        '" aria-label="お気に入り" aria-pressed="' + t.book.favorites.includes(id) + '" class="' +
         (t.book.favorites.includes(id) ? 'fav' : '') +
         '">' +
         icon('star') +
@@ -378,55 +371,11 @@ function station(s, item = null) {
   if (!item) dismiss()
   pause()
   t.focus = s
-  const visit = t.book.visits.includes(s.id)
-  const resources = live() ? stationResources(s) : []
-  let html = live()
-    ? '<div class="actions">' +
-      btn(
-        'visit',
-        visit ? icon('check') + '訪問済み' : '訪問済みにする',
-        visit ? 'primary' : 'action',
-        s.id,
-      ) +
-      (resources.length ? btn('guide', '公式サイト ↓', 'action') : '') +
-      '</div>'
-    : ''
-  if (item) {
-    const status = item.display.some.has(s.id) ? '一部停車' : item.display.stops.has(s.id) ? '停車' : '通過'
-    html = btn('serviceReturn', h(item.name) + ' ・ ' + status + '　停車駅に戻る', 'action') + html
-  }
-  html += s.lines.map((l) => lrow(l, s.id)).join('')
-  const walks = net.walks
-    .filter((p) => p.includes(s.id))
-    .map((p) => net.stations.get(p.find((x) => x !== s.id)))
-    .filter(Boolean)
-  if (walks.length) {
-    html +=
-      '<h3>徒歩で乗り換え</h3>' +
-      walks
-        .map((x) =>
-          row(
-            'station',
-            x.id,
-            x.name,
-            [...new Set(x.lines.map((l) => (x.name === s.name ? l.name : l.operatorName)))].join(
-              '・',
-            ),
-            icon('pin'),
-          ),
-        )
-        .join('')
-    html += para(
-      '点線は駅同士のつながりを示します。実際の徒歩経路や運賃の扱いは各社の案内をご確認ください。',
-    )
-  }
-  if (resources.length) {
-    html += '<h3 id="official-links" tabindex="-1">公式サイト（要通信）</h3>'
-    for (const { operator, label, url } of resources) {
-      html += guideLink(url, operator, label)
-    }
-  }
-  panel('station', s.name, html, fav('s:' + s.id), '', [s.en, s.pref].filter(Boolean).join(' ・ '))
+  const content = stationContent(net, s, live(), t.book.visits.includes(s.id), item)
+  const subtitle = [s.en || s.kana, s.pref].filter(Boolean).join(' · ')
+  const display = s.name.length >= 9 ? 'station long-title' : 'station'
+  panel('station', s.name, content, fav('s:' + s.id), display, subtitle)
+  unbindStation = bindStationSheet(sheet, close)
   map.render()
 }
 function linePanel(l, keep = false) {
@@ -954,16 +903,13 @@ function menu() {
       row('about', '', 'データと出典', '収録範囲・注意事項', icon('info')),
     '',
     '',
-    '日本全国の鉄道路線図　/　β',
+    '日本全国の鉄道路線図',
   )
 }
 function toggle(key, label) {
-  return btn(
-    'toggle',
-    '<span>' + label + '</span><i class="switch ' + (t[key] ? 'on' : '') + '"></i>',
-    'row',
-    key,
-  )
+  return '<button class="row" role="switch" aria-checked="' + !!t[key] +
+    '" data-act="toggle" data-id="' + key + '"><span>' + label + '</span><i class="switch ' +
+    (t[key] ? 'on' : '') + '"></i></button>'
 }
 function persistOptions() {
   const { dark, major, north, english, kinds } = t
@@ -1321,18 +1267,18 @@ const handlers = {
   },
   favorite: (id, b) => {
     flip(t.book.favorites, id)
-    b.classList.toggle('fav')
+    b.setAttribute('aria-pressed', String(b.classList.toggle('fav')))
     update()
   },
-  guide: () => {
-    const heading = $('#official-links')
-    heading?.focus({ preventScroll: true })
-    heading?.scrollIntoView({ block: 'start' })
-  },
-  visit: (id) => {
+  guide: () => switchStationTab(sheet, 'guide'),
+  stationTab: (id) => switchStationTab(sheet, id),
+  resizeStation: () => resizeStation(sheet, !sheet.classList.contains('expanded')),
+  visit: (id, button) => {
     flip(t.book.visits, id)
+    const visited = t.book.visits.includes(id)
+    button.setAttribute('aria-pressed', String(visited))
+    button.innerHTML = visitLabel(visited)
     update()
-    station(net.stations.get(id), t.service)
   },
   starred: () => {
     if (!live()) home()
@@ -1440,6 +1386,16 @@ document.addEventListener('change', (e) => {
 })
 addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && map) close()
+  if (mode !== 'station' || !e.target.closest?.('[role=tab]')) return
+  const tabs = [...sheet.querySelectorAll('[role=tab]')]
+  const i = tabs.indexOf(e.target)
+  const next = {
+    Home: 0, End: tabs.length - 1, ArrowRight: (i + 1) % tabs.length, ArrowLeft: (i + tabs.length - 1) % tabs.length,
+  }[e.key]
+  if (tabs[next]) {
+    e.preventDefault()
+    switchStationTab(sheet, tabs[next].dataset.id, true)
+  }
 })
 addEventListener('pagehide', () => persist('view', t.view))
 async function startApp() {
