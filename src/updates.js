@@ -1,5 +1,5 @@
-// The worker keeps the installed release across launches. Network checks
-// transfer metadata only. No Push permission or background download is needed.
+// The worker updates the app before navigation. Checks while the page is
+// open only announce changes. Saved maps and guides remain opt-in.
 import { esc } from './model.js'
 
 function request(message, progress) {
@@ -36,7 +36,7 @@ function changes(next) {
   const list = []
   if (next.names) list.push('路線名・駅の案内')
   if (next.map) list.push('地図データ')
-  if (!next.names && next.app) list.push('アプリ')
+  if (next.app) list.push('アプリ')
   return list.join('、') || 'アプリと出典'
 }
 
@@ -63,15 +63,18 @@ export function updateManager({ open, toast, saving }) {
       html += '<b>更新しています…</b><progress></progress>'
     } else if (checking) html += '<b>更新を確認中…</b>'
     else if (available) {
-      html += '<b>新しいバージョンがあります</b><p>' + changes(next) + 'を更新します。' +
-        '保存済みの地域と年代は引き継ぎます。完了後に再読み込みします。</p>' +
+      html += '<b>' + changes(next) + 'を更新できます</b><p>' +
+        (next.app ? 'アプリ本体は次回のオンライン起動時に自動更新されます。' : '') +
+        (next.map || next.names ? '地図や案内の更新は任意です。' : '') +
+        '今すぐ更新すると、完了後に再読み込みします。</p>' +
         '<div class="actions">' + action('later', 'あとで') +
         action('applyUpdate', '今すぐ更新　' + size(next.bytes), 'primary') + '</div>'
     } else if (stale) {
       html += '<button class="primary" data-release-reload>再読み込み</button>'
     } else if (current || message) {
       html += '<div class="release-check"><b>アプリと地図</b>' +
-        action('checkUpdate', '更新を確認') + '</div>'
+        action('checkUpdate', '更新を確認') + '</div>' +
+        '<p>アプリ本体はオンラインで起動したときに自動更新されます。保存した地図や駅の案内は、ここで更新のタイミングを選べます。</p>'
     }
     if (message) html += '<p>' + esc(message) + '</p>'
     box.innerHTML = html
@@ -100,7 +103,7 @@ export function updateManager({ open, toast, saving }) {
         lastCheck = 0
         return
       }
-      const found = await request({ type: 'check' })
+      const found = await request({ type: 'check', startup: !manual })
       next = found.status === 'available' ? found : null
       if (!next) message = '最新の状態です。'
     } catch {
