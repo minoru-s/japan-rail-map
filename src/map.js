@@ -70,6 +70,7 @@ export class RailMap {
     this.gestures()
   }
   setData(net) {
+    this.stationLayout = null
     this.net = net
     this.geoms = []
     for (const l of net.lines.values())
@@ -81,11 +82,22 @@ export class RailMap {
     this.render()
   }
   resize() {
-    this.w = this.canvas.clientWidth
-    this.h = this.canvas.clientHeight
-    this.dpr = Math.min(devicePixelRatio, 2.25)
-    this.canvas.width = Math.round(this.w * this.dpr)
-    this.canvas.height = Math.round(this.h * this.dpr)
+    // Draw a margin beyond the viewport. Native compositing moves it between repaints.
+    const c = this.canvas
+    const width = c.clientWidth - 2 * (this.pad || 0)
+    const height = c.clientHeight - 2 * (this.pad || 0)
+    const dpr = Math.min(devicePixelRatio, 2.25)
+    if (width === this.w && height === this.h && dpr === this.dpr) return
+    this.w = width
+    this.h = height
+    this.dpr = dpr
+    this.pad = clamp(Math.round(Math.min(width, height) * 0.44), 96, 200)
+    c.style.left = c.style.top = -this.pad + 'px'
+    c.style.width = c.style.height = 'calc(100% + ' + this.pad * 2 + 'px)'
+    c.style.willChange = 'transform'
+    c.width = Math.round((width + this.pad * 2) * dpr)
+    c.height = Math.round((height + this.pad * 2) * dpr)
+    this.paintOrigin = null
     this.render()
   }
   get scale() {
@@ -104,6 +116,21 @@ export class RailMap {
     const [nx, ny] = this.world(x, y)
     v.lon = clamp(v.lon + anchor[0] - nx, 122, 148)
     v.lat = clamp(latitude(my(v.lat) + anchor[1] - ny), 23, 47)
+    const o = this.paintOrigin
+    if (o && o.z === v.z && o.a === v.a) {
+      const dx = o.lon - v.lon,
+        dy = o.cy - my(v.lat)
+      const x = dx * o.co - dy * o.si,
+        y = dx * o.si + dy * o.co
+      const travel = Math.max(Math.abs(x), Math.abs(y))
+      if (travel < this.pad - 1) {
+        this.shiftX = x
+        this.shiftY = y
+        this.canvas.style.transform = 'translate3d(' + x + 'px,' + y + 'px,0)'
+        this.notify('draw', { k: this.scale, lat: v.lat })
+        if (travel < this.pad * 0.8) return
+      }
+    }
     this.render()
   }
   zoom(d, x = this.w / 2, y = this.h / 2) {
@@ -219,6 +246,9 @@ export class RailMap {
     }
   }
   hit(x, y) {
+    // Hit boxes use the coordinates of the most recent full paint.
+    x -= this.shiftX || 0
+    y -= this.shiftY || 0
     if (!this.state.edit) {
       for (const [x1, y1, x2, y2, s] of this.labels)
         if (x > x1 && x < x2 && y > y1 && y < y2) return this.notify(s.edges ? 'line' : 'station', s)
@@ -288,8 +318,14 @@ export class RailMap {
       co = Math.cos(a) * k,
       si = Math.sin(a) * k
     const P = (x, y) => [w / 2 + (x - lon) * co - (y - cy) * si, h / 2 + (x - lon) * si + (y - cy) * co]
-    const rx = (Math.abs(co) * w + Math.abs(si) * h) / 2 / k / k + 35 / k,
-      ry = (Math.abs(si) * w + Math.abs(co) * h) / 2 / k / k + 35 / k
+    const pad = this.pad
+    this.paintOrigin = { lon, cy, z, a, co, si }
+    this.shiftX = this.shiftY = 0
+    this.canvas.style.transform = 'translate3d(0,0,0)'
+    const W = w + 2 * pad,
+      H = h + 2 * pad
+    const rx = (Math.abs(co) * W + Math.abs(si) * H) / 2 / k / k + 35 / k,
+      ry = (Math.abs(si) * W + Math.abs(co) * H) / 2 / k / k + 35 / k
     const inside = (g) => g.x1 >= lon - rx && g.x0 <= lon + rx && g.y1 >= cy - ry && g.y0 <= cy + ry
     if (z > 8.2 && net === this.current) {
       for (let x = Math.floor((lon - rx) / 2); x <= Math.floor((lon + rx) / 2); x++)
@@ -297,9 +333,9 @@ export class RailMap {
           this.loadTile('tile' + x + '_' + y)
     }
     const color = palette[+t.dark]
-    c.setTransform(dpr, 0, 0, dpr, 0, 0)
+    c.setTransform(dpr, 0, 0, dpr, pad * dpr, pad * dpr)
     c.fillStyle = color.water
-    c.fillRect(0, 0, w, h)
+    c.fillRect(-pad, -pad, W, H)
     c.lineJoin = 'round'
     c.lineCap = 'round'
     const polygon = (items, fill, stroke) => {
@@ -351,8 +387,7 @@ export class RailMap {
       stops = [],
       labels = [],
       traces = [],
-      tags = [],
-      occupied = new Set()
+      tags = []
     this.labels = labels
     this.stops = stops
     this.traces = traces
@@ -440,23 +475,37 @@ export class RailMap {
       c.lineWidth = g.thick
       c.stroke(g.path)
     }
-    // Occupancy grid avoids text and badge overlap while panning.
-    const centers = new Set()
-    const reserve = (x, y, X, Y, force = false, priority = false) => {
+    // Station labels are anchored to the map, independent of viewport edges,
+    // floating controls, tile resolution, and the distance travelled during a pan.
+    const layoutKey = [z, a, t.english, t.selected?.id, t.focus?.id, ...t.kinds].join('|')
+    if (this.stationLayout?.key !== layoutKey) {
+      this.stationLayout = {
+        key: layoutKey,
+        centers: new Set(),
+        occupied: new Set(),
+        entries: new Map(),
+      }
+    }
+    const { centers, occupied, entries } = this.stationLayout
+    const x0 = w / 2 - lon * co + cy * si
+    const y0 = h / 2 - lon * si - cy * co
+    // A whole-Japan, rotated Mercator grid fits in two signed 26-bit cell indices.
+    const cell = (u, v) => u * 67108864 + v
+    const cellAt = (x, y) => cell(Math.floor((x - x0) / 6), Math.floor((y - y0) / 6))
+    const transient = new Set()
+    const reserve = (x, y, X, Y, station = false, priority = false) => {
       const keys = []
-      if (!force && (x < 3 || y < 4 || X > w - 3 || Y > h - 2)) return false
-      for (let u = Math.floor(x / 6); u <= Math.floor(X / 6); u++)
-        for (let v = Math.floor(y / 6); v <= Math.floor(Y / 6); v++) {
-          const f = u * 10000 + v
-          if (!force && (occupied.has(f) || (!priority && centers.has(f)))) return false
+      for (let u = Math.floor((x - x0) / 6); u <= Math.floor((X - x0) / 6); u++)
+        for (let v = Math.floor((y - y0) / 6); v <= Math.floor((Y - y0) / 6); v++) {
+          const f = cell(u, v)
+          if (occupied.has(f) || (!station && transient.has(f)) || (!priority && centers.has(f)))
+            return false
           keys.push(f)
         }
-      for (const f of keys) occupied.add(f)
+      const target = station ? occupied : transient
+      for (const f of keys) target.add(f)
       return true
     }
-    reserve(0, 0, Math.min(405, w), 76, true)
-    reserve(w - 63, 0, w, w < 740 ? 224 : 325, true)
-    reserve(w / 2 - 147, h - 83, w / 2 + 147, h, true)
     const lead = t.selected
     const list = lead
       ? [
@@ -467,8 +516,8 @@ export class RailMap {
     const threshold = z < 6 ? 14 : z < 8 ? 12 : z < 9.8 ? 5 : z < 11 ? 2 : 0
     const visible = (s) =>
       s &&
-      Math.abs(s.lon - lon) < rx &&
-      Math.abs(s.y - cy) < ry &&
+      Math.abs(s.lon - lon) < rx + 320 / k &&
+      Math.abs(s.y - cy) < ry + 320 / k &&
       s.lines.some((l) => t.kinds.includes(l.kind))
     if (z > 11)
       for (const [a, b] of t.walks || []) {
@@ -489,7 +538,7 @@ export class RailMap {
     for (const s of list) {
       if (!visible(s)) continue
       const [x, y] = P(s.lon, s.y)
-      if (x < -12 || x > w + 12 || y < -12 || y > h + 12) continue
+      if (x < -pad - 216 || x > w + pad + 216 || y < -pad - 96 || y > h + pad + 96) continue
       const active = s === t.focus || s.lines.includes(lead)
       if (!active && (s.weight < threshold || (lead && z < 11.3))) continue
       if (
@@ -501,7 +550,7 @@ export class RailMap {
         s.id !== lead.stations.at(-1)
       )
         continue
-      if (z > 8) centers.add(Math.floor(x / 6) * 10000 + Math.floor(y / 6))
+      if (z > 8) centers.add(cellAt(x, y))
       candidates.push({ x, y, s, active })
     }
     for (const { x, y, s, active } of candidates) {
@@ -510,14 +559,12 @@ export class RailMap {
         visit = t.riding && t.book.visits.includes(s.id)
       const radius = clamp((z - 8) * 0.6, 1.45, 4) + (hot ? 1 : 0)
       const faded = !!lead && !active
-      // At city scale, lower ranked stops should not obscure major station names.
-      if (
-        !major &&
-        !active &&
-        occupied.has(Math.floor(x / 6) * 10000 + Math.floor(y / 6)) &&
-        labels.some(([a, b, c, d]) => x >= a - 2 && x <= c + 2 && y >= b - 2 && y <= d + 2)
-      )
+      const entry = entries.get(s)
+      if (entry === false) continue
+      if (!entry && !major && !active && occupied.has(cellAt(x, y))) {
+        entries.set(s, false)
         continue
+      }
       let dx = 0,
         dy = 0
       if (z > 10.9)
@@ -552,38 +599,52 @@ export class RailMap {
         c.stroke()
       }
       stops.push([x, y, s])
-      if (z < 9 && !active && stops.length > 250) continue
       if (faded && z < 12.5) continue
       if (!active && s.weight < (z < 7 ? 14 : z < 9 ? 12 : z < 10.8 ? 4 : z < 11.65 ? 2 : 0)) continue
       const size = Math.round(clamp(z * 0.7 + 4, 10, 15) + (major ? 3 : hot ? 1 : 0))
       const en = t.english && s.en
       const ft = (hot ? '700 ' : '500 ') + size + 'px ' + font
-      c.font = ft
-      const tw = Math.max(c.measureText(s.name).width, en ? en.length * 5.7 : 0) + 4,
-        th = size + (en ? 13 : 0)
-      const pad = radius + 4
-      let pos
-      for (const [u, v] of [
-        ...(active && z < 11.5
-          ? [
-              [-tw / 2, -pad - th],
-              [-tw / 2, pad],
-            ]
-          : []),
-        [pad, -th / 2],
-        [-tw - pad, -th / 2],
-        [-tw / 2, -pad - th],
-        [-tw / 2, pad],
-        [pad, -pad - th],
-        [-pad - tw, pad],
-      ]) {
-        if (reserve(x + u, y + v, x + u + tw, y + v + th, false, (major || mark) && !faded)) {
-          pos = [x + u, y + v]
-          break
+      let placement = entry
+      if (!placement) {
+        c.font = ft
+        let tw = c.measureText(s.name).width
+        if (en) {
+          c.font = '500 10px ' + font
+          tw = Math.max(tw, c.measureText(en).width)
         }
+        tw += 4
+        const th = size + (en ? 13 : 0)
+        const gap = radius + 4
+        const side = [
+          [gap, -th / 2],
+          [-tw - gap, -th / 2],
+        ]
+        const vertical = [
+          [-tw / 2, -gap - th],
+          [-tw / 2, gap],
+        ]
+        const options = active && z < 11.5 ? [...vertical, ...side] : [...side, ...vertical]
+        options.push([gap, -gap - th], [-gap - tw, gap])
+        placement = { offset: null }
+        for (const [u, v] of options) {
+          if (reserve(x + u, y + v, x + u + tw, y + v + th, true, (major || mark) && !faded)) {
+            placement = { offset: [u, v], tw, th }
+            break
+          }
+        }
+        // Keep negative decisions too. A missing neighbor must never make a
+        // label jump to another side of a station on a later redraw.
+        entries.set(s, placement)
       }
-      if (!pos) continue
-      const [tx, ty] = pos
+      if (!placement.offset) continue
+      const {
+        offset: [u, v],
+        tw,
+        th,
+      } = placement
+      const tx = x + u,
+        ty = y + v
+      c.font = ft
       labels.push([tx, ty, tx + tw, ty + th, s])
       c.lineWidth = 3.6
       c.strokeStyle = color.halo
@@ -598,7 +659,7 @@ export class RailMap {
     }
     const tagged = new Set()
     for (const [l, x, y] of tags) {
-      if (tagged.has(l.id) || x < 20 || x > w - 20 || y < 20 || y > h - 20) continue
+      if (tagged.has(l.id) || x < -pad || x > w + pad || y < -pad || y > h + pad) continue
       if (!reserve(x - 13, y - 12, x + 13, y + 12)) continue
       tagged.add(l.id)
       labels.push([x - 13, y - 12, x + 13, y + 12, l])
@@ -633,7 +694,14 @@ export class RailMap {
     for (const s of base.airports)
       if (z > 9.4) {
         const [x, y] = P(s.lon, my(s.lat))
-        if (!reserve(x - 34, y - 9, x + 34, y + 9)) continue
+        if (
+          x < -pad - 60 ||
+          x > w + pad + 60 ||
+          y < -pad - 10 ||
+          y > h + pad + 10 ||
+          !reserve(x - 34, y - 9, x + 34, y + 9)
+        )
+          continue
         c.font = 'bold 12px ' + font
         c.strokeStyle = color.halo
         c.lineWidth = 3
