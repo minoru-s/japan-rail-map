@@ -1,3 +1,4 @@
+import { displayPath } from './geometry.js'
 import { clamp } from './model.js'
 import { unpackUrl } from './assets.js'
 const R = Math.PI / 180
@@ -76,6 +77,7 @@ export function prep(arr, chunk = false) {
 // routing graph, user history or search index on each view change.
 export function paintData(net) {
   return {
+    walks: net.walks,
     lines: [...net.lines.values()].map(
       ({ id, name, code, color, kind, operatorName, stations, edges, solidBadge }) => ({
         id,
@@ -86,7 +88,10 @@ export function paintData(net) {
         operatorName,
         stations,
         solidBadge,
-        edges: edges.map(({ path, a, b, key, color, code, offset }) => ({
+        edges: edges.map(({ path, a, b, key, color, code, offset, startStop, endStop, omit }) => ({
+          startStop,
+          endStop,
+          omit,
           path,
           a,
           b,
@@ -97,23 +102,46 @@ export function paintData(net) {
         })),
       }),
     ),
-    ranked: net.ranked.map(({ lon, lat, name, en, weight, id }) => ({ lon, lat, name, en, weight, id })),
+    ranked: net.ranked.map(({ lon, lat, name, en, weight, id, terminal }) => ({
+      lon,
+      lat,
+      name,
+      en,
+      weight,
+      id,
+      terminal,
+    })),
   }
 }
 
-function prepare({ lines, ranked }) {
+function prepare({ lines, ranked, walks = [] }) {
   const stations = new Map(ranked.map((s) => [s.id, { ...s, y: my(s.lat), lines: [] }]))
   const geoms = []
+  let seq = 0
   for (const l of lines) {
     for (const id of l.stations) stations.get(id).lines.push(l)
     for (const e of l.edges) {
+      // seq indexes the original model, including hidden shapes.
+      e.seq = seq++
+      if (e.omit) continue
       e.line = l
-      e.seq = geoms.length
-      e.geo = prep(e.path)
+      e.geo = prep(displayPath(e))
       geoms.push(e)
     }
   }
-  return { lines: new Map(lines.map((l) => [l.id, l])), ranked: [...stations.values()], stations, geoms }
+  for (const [a, b] of walks) {
+    const s = stations.get(a),
+      d = stations.get(b)
+    ;(s.peers ??= []).push(d)
+    ;(d.peers ??= []).push(s)
+  }
+  return {
+    walks,
+    lines: new Map(lines.map((l) => [l.id, l])),
+    ranked: [...stations.values()],
+    stations,
+    geoms,
+  }
 }
 
 export class MapPainter {
@@ -136,9 +164,9 @@ export class MapPainter {
       const tile = await unpackUrl(this.urls[key])
       for (const [id, i, p] of tile) {
         const e = this.current.lines.get(id)?.edges[i]
-        if (e) {
+        if (e && !e.omit) {
           e.overview ??= e.geo
-          e.geo = prep(p)
+          e.geo = prep(displayPath(e, p))
         }
       }
       if (this.net === this.current) this.notify('dirty')
@@ -283,8 +311,13 @@ export class MapPainter {
           const ux = xy[i1] - xy[i0],
             uy = xy[i1 + 1] - xy[i0 + 1],
             d = Math.hypot(ux, uy) * k || 1
-          x -= (offset * (ux * si + uy * co)) / d
-          y += (offset * (ux * co - uy * si)) / d
+          // Parallel services meet at the terminal marker.
+          let shift = offset
+          if (e.startStop) shift *= Math.min(1, (Math.hypot(xy[i] - xy[0], xy[i + 1] - xy[1]) * k) / 24)
+          if (e.endStop)
+            shift *= Math.min(1, (Math.hypot(xy[i] - xy.at(-2), xy[i + 1] - xy.at(-1)) * k) / 24)
+          x -= (shift * (ux * si + uy * co)) / d
+          y += (shift * (ux * co - uy * si)) / d
         }
         if (i === 0) group.path.moveTo(x, y)
         else group.path.lineTo(x, y)
@@ -369,20 +402,39 @@ export class MapPainter {
       Math.abs(s.lon - lon) < rx + 320 / k &&
       Math.abs(s.y - cy) < ry + 320 / k &&
       s.lines.some((l) => t.kinds.includes(l.kind))
-    if (z > 11)
-      for (const [a, b] of t.walks || []) {
+    if (z > 11) {
+      // At large hubs draw the shortest connecting set, plus the focused
+      // station's direct links. Keep every pair in the station sheet.
+      const links = []
+      for (const [a, b] of net.walks) {
         const s = net.stations.get(a),
           d = net.stations.get(b)
         if (!visible(s) || !visible(d)) continue
-        c.beginPath()
-        c.moveTo(...P(s.lon, s.y))
-        c.lineTo(...P(d.lon, d.y))
-        c.strokeStyle = color.ink
-        c.lineWidth = 2
-        c.setLineDash([2, 4])
-        c.stroke()
-        c.setLineDash([])
+        const [x, y] = P(s.lon, s.y),
+          [u, v] = P(d.lon, d.y)
+        links.push({ s, d, x, y, u, v, length: Math.hypot(x - u, y - v) })
       }
+      const parents = new Map()
+      const root = (s) => (parents.has(s) ? root(parents.get(s)) : s)
+      const dotted = new Path2D()
+      for (const { s, d, x, y, u, v, length } of links.sort((a, b) => a.length - b.length)) {
+        const from = root(s),
+          to = root(d)
+        if (from === to && t.focus !== s && t.focus !== d) continue
+        if (from !== to) parents.set(from, to)
+        if (length < 8) continue
+        dotted.moveTo(x, y)
+        dotted.lineTo(u, v)
+      }
+      c.strokeStyle = color.halo
+      c.lineWidth = 4
+      c.stroke(dotted)
+      c.strokeStyle = color.ink
+      c.lineWidth = 2
+      c.setLineDash([1.5, 4])
+      c.stroke(dotted)
+      c.setLineDash([])
+    }
     // Reserve station centers first so that a later marker cannot cover an earlier name.
     const candidates = []
     for (const s of list) {
@@ -411,7 +463,13 @@ export class MapPainter {
       const faded = !!lead && !active
       const entry = entries.get(s)
       if (entry === false) continue
-      if (!entry && !major && !active && occupied.has(cellAt(x, y))) {
+      if (
+        !entry &&
+        !major &&
+        !active &&
+        !(z > 11 && (s.terminal || s.peers)) &&
+        occupied.has(cellAt(x, y))
+      ) {
         entries.set(s, false)
         continue
       }
@@ -478,6 +536,16 @@ export class MapPainter {
         ]
         const options = active && z < 11.5 ? [...vertical, ...side] : [...side, ...vertical]
         options.push([gap, -gap - th], [-gap - tw, gap])
+        if (z > 11 && s.peers) {
+          // Prefer the side away from the walking link, independent of pan.
+          const priority = ([u, v]) =>
+            s.peers.some((peer) => {
+              const x = peer.lon - s.lon,
+                y = peer.y - s.y
+              return (x * co - y * si) * (u + tw / 2) + (x * si + y * co) * (v + th / 2) > 0
+            })
+          options.sort((a, b) => priority(a) - priority(b))
+        }
         placement = { offset: null }
         for (const [u, v] of options) {
           if (reserve(x + u, y + v, x + u + tw, y + v + th, true, (major || mark) && !faded)) {

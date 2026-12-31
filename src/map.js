@@ -1,5 +1,6 @@
 import { clamp } from './model.js'
 import { tileUrls } from './assets.js'
+import { displayPath } from './geometry.js'
 import { MapPainter, paintData, my, latitude, prep } from './painter.js'
 
 function transform(view, origin) {
@@ -218,7 +219,7 @@ export class RailMap {
     this.move(this.world(x, y), x, y, this.state.view.z + d, this.state.view.a)
   }
   fit(line, padding = 170) {
-    const a = line.edges.map((e) => prep(e.path))
+    const a = line.edges.filter((e) => !e.omit).map((e) => prep(displayPath(e)))
     if (!a.length) return
     const minX = Math.min(...a.map((g) => g.x0)),
       minY = Math.min(...a.map((g) => g.y0)),
@@ -438,7 +439,9 @@ export class RailMap {
       !this.outside(transform(this.state.view, this.under.origin), this.under.pad * 0.38)
     )
       return
-    this.request(this.paintOrigin, Math.round(Math.max(this.w, this.h) * 7), true)
+    // Allow for a reused backdrop from a closer zoom and a pinch centered
+    // away from the screen center. Keep the same 2048 px bitmap budget.
+    this.request(this.paintOrigin, Math.round(Math.max(this.w, this.h) * 10), true)
   }
   request(origin, pad, coarse, tracking = false) {
     const { w, h, canvas, state: t, revision, fullWidth, fullHeight } = this
@@ -454,7 +457,6 @@ export class RailMap {
       major: t.major,
       kinds: t.kinds,
       english: t.english,
-      walks: t.walks,
       selected: t.selected?.id,
       focus: t.focus?.id,
       riding: t.riding,

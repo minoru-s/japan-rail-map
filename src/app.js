@@ -192,28 +192,6 @@ function changeNetwork(n, y) {
   t.riding = false
   t.diff = null
   map.setData(n)
-  t.walks = []
-  for (const pair of [
-    ['桑名', '西桑名'],
-    ['上野広小路', '仲御徒町'],
-    ['御茶ノ水', '新御茶ノ水'],
-    ['有楽町', '日比谷'],
-    ['大阪', '梅田'],
-    ['名古屋', '近鉄名古屋'],
-    ['名古屋', '名鉄名古屋'],
-    ['赤坂見附', '永田町'],
-    ['淡路町', '新御茶ノ水'],
-    ['淡路町', '小川町'],
-    ['新宿', '新宿西口'],
-    ['築地', '新富町'],
-  ]) {
-    if (pair[0] === pair[1]) continue
-    const a = net.ranked.find((s) => s.name === pair[0]),
-      b =
-        a &&
-        net.ranked.find((s) => s.name === pair[1] && Math.hypot(a.lat - s.lat, a.lon - s.lon) < 0.009)
-    if (b) t.walks.push([a.id, b.id])
-  }
   showFlag()
 }
 function home(riding = false) {
@@ -396,11 +374,28 @@ function station(s) {
       '</div>'
     : ''
   html += s.lines.map((l) => lrow(l, s.id)).join('')
-  const walks = t.walks
+  const walks = net.walks
     .filter((p) => p.includes(s.id))
     .map((p) => net.stations.get(p.find((x) => x !== s.id)))
     .filter(Boolean)
-  if (walks.length) html += '<h3>徒歩で乗り換え</h3>' + walks.map((x) => srow(x)).join('')
+  if (walks.length) {
+    html +=
+      '<h3>徒歩で乗り換え</h3>' +
+      walks
+        .map((x) =>
+          row(
+            'station',
+            x.id,
+            x.name,
+            [...new Set(x.lines.map((l) => l.operatorName))].join('・'),
+            icon('pin'),
+          ),
+        )
+        .join('')
+    html += para(
+      '点線は駅同士のつながりを示します。実際の徒歩経路や運賃の扱いは各社の案内をご確認ください。',
+    )
+  }
   if (live()) {
     const urls = []
     for (const l of s.lines) {

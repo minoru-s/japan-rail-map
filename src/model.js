@@ -1,3 +1,5 @@
+import { setTrackLimits } from './geometry.js'
+import { walkingLinks } from './transfers.js'
 import { applyBranding } from './branding.js'
 
 export const kinds = ['JR', '私鉄', '公営', 'その他']
@@ -76,12 +78,21 @@ export function network(raw) {
     }
     line.keys = [...new Set(line.edges.map((e) => e.key).filter(Boolean))]
     applyBranding(line, stations, routes)
+    setTrackLimits(line, stations)
     line.query = norm([line.name, line.formal, line.operator, line.operatorName, line.code].join(' '))
   }
   const ranked = [...stations.values()].sort((a, b) => b.weight - a.weight)
   for (const s of ranked)
     s.query = norm([s.name, s.en, s.kana, ...s.lines.map((l) => l.numbers?.[s.id])].join(' '))
-  return { date: raw.date, lines, stations, edges, ranked, diff: raw.diff || [] }
+  return {
+    date: raw.date,
+    lines,
+    stations,
+    edges,
+    ranked,
+    walks: walkingLinks(stations),
+    diff: raw.diff || [],
+  }
 }
 // Traverse only actual connections. Each simple route is a separate candidate, including loops.
 export function routes(line, from, to, limit = 4) {
