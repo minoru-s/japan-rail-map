@@ -56,9 +56,9 @@ def pan_test(page, rotated=False):
       const view={...map.state.view}
       const draw=map.draw, samples=[], reasons=[]
       let renderCount=0, renderMs=0
-      map.draw=function(){
+      map.draw=function(...args){
         const t=performance.now()
-        draw.call(map)
+        draw.apply(map,args)
         renderMs+=performance.now()-t
         renderCount++
       }
@@ -70,7 +70,7 @@ def pan_test(page, rotated=False):
       }
       let previous=positions(),changes=0,checks=0,px=0,py=0
       for(let i=1;i<=48;i++){
-        const x=(i<=24?i:48-i)*10, y=x*0.6
+        const x=(i<=24?i:48-i)*26, y=x*0.6
         const t=performance.now()
         map.move(anchor,190+x,440+y,view.z,view.a)
         const cost=performance.now()-t
@@ -97,7 +97,7 @@ def pan_test(page, rotated=False):
     }""", rotated)
     print("Pan regression:", result, flush=True)
     assert result["checks"] > 200 and result["changes"] == 0, result
-    assert result["renderCount"] < result["frames"] / 2, result
+    assert 0 < result["renderCount"] <= 5, result
     # Drive an actual touch drag before tapping the translated station label.
     session = page.context.new_cdp_session(page)
     try:
@@ -109,19 +109,9 @@ def pan_test(page, rotated=False):
         session.send("Input.dispatchTouchEvent", {"type":"touchEnd","touchPoints":[]})
     finally:
         session.detach()
-    target = page.evaluate("""() => {
-      const m=window.testRailMap.map
-      const box=m.canvas.getBoundingClientRect()
-      const dx=box.left+(box.width-innerWidth)/2, dy=box.top+(box.height-innerHeight)/2
-      const hit=m.labels.find(([x,y,X,Y,s])=>!s.edges && x+dx>55 && X+dx<305 && y+dy>245 && Y+dy<570)
-      if(!hit) throw Error('Missing station tap target')
-      const [x,y,X,Y,s]=hit
-      return {name:s.name,x:dx+(x+X)/2,y:dy+(y+Y)/2,dx,dy}
-    }""")
-    assert abs(target["dx"]) + abs(target["dy"]) > 10, target
-    page.touchscreen.tap(round(target["x"]),round(target["y"]))
-    expect(page.locator("#sheet h2")).to_contain_text(target["name"])
-    page.locator('#sheet [data-act="close"]').tap()
+    tap_label(page, after_drag=True)
+    pinch_test(page, rotated)
+    tap_label(page)
     page.evaluate("""async () => {
       const {map,initial}=window.testRailMap
       map.state.north=true
@@ -131,7 +121,90 @@ def pan_test(page, rotated=False):
       delete window.testRailMap
       await new Promise(resolve=>requestAnimationFrame(resolve))
     }""")
-    print("PASS: tapped",target["name"],"after a touch drag",flush=True)
+
+
+def tap_label(page, after_drag=False):
+    target = page.evaluate("""() => {
+      const m=window.testRailMap.map
+      const box=m.canvas.getBoundingClientRect()
+      const dx=box.left+(box.width-innerWidth)/2, dy=box.top+(box.height-innerHeight)/2
+      const hit=m.labels.find(([x,y,X,Y,s])=>!s.edges && x+dx>55 && X+dx<305 && y+dy>245 && Y+dy<570)
+      if(!hit) throw Error('Missing station tap target')
+      const [x,y,X,Y,s]=hit
+      return {name:s.name,x:dx+(x+X)/2,y:dy+(y+Y)/2,dx,dy}
+    }""")
+    if after_drag:
+        assert abs(target["dx"]) + abs(target["dy"]) > 10, target
+    page.touchscreen.tap(round(target["x"]),round(target["y"]))
+    expect(page.locator("#sheet h2")).to_contain_text(target["name"])
+    page.locator('#sheet [data-act="close"]').tap()
+    print("PASS: tapped", target["name"], "after drag" if after_drag else "after pinch", flush=True)
+
+
+def pinch_test(page, rotated):
+    # Check actual screen geometry at each step, not just the camera's target zoom.
+    page.evaluate("""async () => {
+      await new Promise(requestAnimationFrame)
+      const test=window.testRailMap, m=test.map
+      const anchor=m.world(160,390), initial={...m.state.view}
+      test.draw=m.draw
+      test.paints=0
+      m.draw=function(...args){ test.paints++; return test.draw.apply(this,args) }
+      test.check=async ([x,y,dx,dy])=>{
+        await new Promise(requestAnimationFrame)
+        const o=m.paintOrigin, matrix=new DOMMatrix(getComputedStyle(m.canvas).transform)
+        const k=2**o.z*256/360, co=Math.cos(o.a)*k, si=Math.sin(o.a)*k
+        const u=anchor[0]-o.lon, v=anchor[1]-o.cy
+        const p=matrix.transformPoint({x:u*co-v*si,y:u*si+v*co})
+        const error=Math.hypot(p.x+m.w/2-x,p.y+m.h/2-y)
+        const z=initial.z+Math.log2(Math.hypot(dx,dy)/60)
+        const a=initial.a+(m.state.north?0:Math.atan2(dy,dx))
+        if(error>1 || Math.abs(o.z+Math.log2(Math.hypot(matrix.a,matrix.b))-z)>.005 ||
+           Math.cos(o.a+Math.atan2(matrix.b,matrix.a)-a)<.99999)
+          throw Error('Pinch lost its anchor, scale or heading: '+[x,y,error,z,a])
+        const inverse=matrix.inverse()
+        for(const x of [-m.w/2,m.w/2]) for(const y of [-m.h/2,m.h/2]){
+          const q=inverse.transformPoint({x,y})
+          if(Math.abs(q.x)>m.canvas.clientWidth/2+1 || Math.abs(q.y)>m.canvas.clientHeight/2+1)
+            throw Error('Pinch exposed a blank corner')
+        }
+      }
+    }""")
+    session = page.context.new_cdp_session(page)
+
+    def touch(kind, *points):
+        session.send("Input.dispatchTouchEvent", {"type": "touch" + kind, "touchPoints": list(points)})
+
+    try:
+        # Expand to 2x, then shrink below the initial scale with a moving midpoint.
+        for step in range(25):
+            x, y = 160 + step, 390 - step
+            dx, dy = (60 + 5 * step if step <= 12 else 120 - 7 * (step - 12)), step
+            a = {"x": x + dx, "y": y + dy, "id": 1}
+            b = {"x": x - dx, "y": y - dy, "id": 2}
+            touch("Start" if not step else "Move", a, b)
+            page.evaluate("args => window.testRailMap.check(args)", [x, y, dx, dy])
+        # Lifting one finger must not change the anchor for the remaining one.
+        touch("End", a)
+        touch("Move", {**b, "x": b["x"] + 17, "y": b["y"] + 11})
+        final = [x + 17, y + 11, dx, dy]
+        page.evaluate("args => window.testRailMap.check(args)", final)
+        touch("Cancel" if rotated else "End")
+    finally:
+        session.detach()
+    page.wait_for_function("""() => {
+      const m=window.testRailMap.map, o=m.paintOrigin, v=m.state.view
+      return Math.abs(o.z-v.z)<1e-6 && Math.abs(o.a-v.a)<1e-6
+    }""", timeout=2000)
+    paints = page.evaluate("""async args => {
+      const t=window.testRailMap
+      await t.check(args)
+      t.map.draw=t.draw
+      return t.paints
+    }""", final)
+    print("Pinch regression: rotated", rotated, "full paints", paints, "for 24 steps", flush=True)
+    assert paints < 12, paints
+    expect(page.locator("#sheet")).to_be_hidden()
 
 
 def smoke(browser, proc):
