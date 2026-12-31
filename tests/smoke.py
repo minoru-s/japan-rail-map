@@ -32,6 +32,108 @@ def server():
         proc.stdout.close()
 
 
+def pan_test(page, rotated=False):
+    # Compare the on-screen positions across a round trip, including canvas repaints.
+    result = page.evaluate("""async rotated => {
+      const {RailMap} = await import('./src/map.js')
+      const canvas = document.getElementById('map')
+      const frame = () => new Promise(resolve => requestAnimationFrame(resolve))
+      const orig = RailMap.prototype.move
+      let map
+      RailMap.prototype.move = function(...args){ map = this; return orig.apply(this,args) }
+      canvas.dispatchEvent(new KeyboardEvent('keydown', {key:'ArrowRight'}))
+      RailMap.prototype.move = orig
+      await frame()
+      const initial={...map.state.view}
+      if(rotated) {
+        map.state.north=false
+        map.state.english=true
+        map.state.view.a=0.6
+        map.render()
+      }
+      await frame()
+      const anchor=map.world(190,440)
+      const view={...map.state.view}
+      const draw=map.draw, samples=[], reasons=[]
+      let renderCount=0, renderMs=0
+      map.draw=function(){
+        const t=performance.now()
+        draw.call(map)
+        renderMs+=performance.now()-t
+        renderCount++
+      }
+      function positions(){
+        const rect=canvas.getBoundingClientRect()
+        const dx=rect.left+(rect.width-innerWidth)/2
+        const dy=rect.top+(rect.height-innerHeight)/2
+        return new Map(map.labels.filter(a=>!a[4].edges).map(([x,y,X,Y,s])=>[s.id,[x+dx,y+dy,X+dx,Y+dy,s.name]]))
+      }
+      let previous=positions(),changes=0,checks=0,px=0,py=0
+      for(let i=1;i<=48;i++){
+        const x=(i<=24?i:48-i)*10, y=x*0.6
+        const t=performance.now()
+        map.move(anchor,190+x,440+y,view.z,view.a)
+        const cost=performance.now()-t
+        await frame()
+        const now=positions()
+        for(const [id,[a,b,c,d,name]] of previous){
+          const X=a+x-px, Y=b+y-py
+          if(X<20||Y<120||c+x-px>innerWidth-24||d+y-py>innerHeight-115)continue
+          checks++
+          const p=now.get(id)
+          if(!p||Math.hypot(p[0]-X,p[1]-Y)>0.75){
+            changes++
+            if(reasons.length<3)reasons.push([i,name])
+          }
+        }
+        samples.push(cost)
+        previous=now;px=x;py=y
+      }
+      map.draw=draw
+      // Hold test-only access until the pointer events and hit test complete.
+      window.testRailMap = {map,initial}
+      return {rotated,frames:samples.length,renderCount,checks,changes,reasons,
+        jsMs:Math.round(renderMs+samples.reduce((a,b)=>a+b,0))}
+    }""", rotated)
+    print("Pan regression:", result, flush=True)
+    assert result["checks"] > 200 and result["changes"] == 0, result
+    assert result["renderCount"] < result["frames"] / 2, result
+    # Drive an actual touch drag before tapping the translated station label.
+    session = page.context.new_cdp_session(page)
+    try:
+        for step in range(7):
+            session.send("Input.dispatchTouchEvent", {
+                "type": "touchStart" if step == 0 else "touchMove",
+                "touchPoints": [{"x": 148 + step * 8, "y": 380 + step * 4}],
+            })
+        session.send("Input.dispatchTouchEvent", {"type":"touchEnd","touchPoints":[]})
+    finally:
+        session.detach()
+    target = page.evaluate("""() => {
+      const m=window.testRailMap.map
+      const box=m.canvas.getBoundingClientRect()
+      const dx=box.left+(box.width-innerWidth)/2, dy=box.top+(box.height-innerHeight)/2
+      const hit=m.labels.find(([x,y,X,Y,s])=>!s.edges && x+dx>55 && X+dx<305 && y+dy>245 && Y+dy<570)
+      if(!hit) throw Error('Missing station tap target')
+      const [x,y,X,Y,s]=hit
+      return {name:s.name,x:dx+(x+X)/2,y:dy+(y+Y)/2,dx,dy}
+    }""")
+    assert abs(target["dx"]) + abs(target["dy"]) > 10, target
+    page.touchscreen.tap(round(target["x"]),round(target["y"]))
+    expect(page.locator("#sheet h2")).to_contain_text(target["name"])
+    page.locator('#sheet [data-act="close"]').tap()
+    page.evaluate("""async () => {
+      const {map,initial}=window.testRailMap
+      map.state.north=true
+      map.state.english=false
+      map.state.view=initial
+      map.render()
+      delete window.testRailMap
+      await new Promise(resolve=>requestAnimationFrame(resolve))
+    }""")
+    print("PASS: tapped",target["name"],"after a touch drag",flush=True)
+
+
 def smoke(browser, proc):
     ctx = browser.new_context(
         viewport={"width": 390, "height": 844}, is_mobile=True,
@@ -60,6 +162,9 @@ def smoke(browser, proc):
     try:
         page.goto(ORIGIN + "/")
         ready()
+        page.wait_for_load_state("networkidle")
+        pan_test(page)
+        pan_test(page, rotated=True)
         search("銀座線", "銀座線", "findLine")
         action("record").tap()
         page.locator("#from").select_option(label="渋谷")
