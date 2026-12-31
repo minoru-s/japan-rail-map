@@ -1,0 +1,186 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { gunzipSync } from 'node:zlib'
+import { network } from '../src/model.js'
+import { displayPath } from '../src/geometry.js'
+import { MapPainter, my, paintData } from '../src/painter.js'
+import { walkingLinks } from '../src/transfers.js'
+
+const packs = new URL('../packs/', import.meta.url)
+const catalog = JSON.parse(readFileSync(new URL('catalog.json', packs)))
+const bytes = (key) => readFileSync(new URL(catalog[key].url, packs))
+const read = (key) => JSON.parse(gunzipSync(bytes(key)))
+const net = network(read('atlas'))
+const line = (name, operator) =>
+  [...net.lines.values()].find((l) => l.name === name && (!operator || l.operator === operator))
+const base = { land: [], water: [], rivers: [] }
+
+test('複数頂点の余分な線を両端で切り、途中のループと元データを残す', () => {
+  const path = [
+    139, 35, 139.0002, 35, 139.0006, 35, 139.004, 35, 139.005, 35.01, 139.004, 35, 139.0096, 35, 139.01,
+    35,
+  ]
+  const orig = path.slice()
+  const startStop = [139.001, 35],
+    endStop = [139.009, 35]
+  assert.deepEqual(displayPath({ path, startStop, endStop }), [
+    ...startStop,
+    139.004,
+    35,
+    139.005,
+    35.01,
+    139.004,
+    35,
+    ...endStop,
+  ])
+  assert.deepEqual(path, orig)
+  assert.deepEqual(displayPath({ path: [139, 35, 139.01, 35], startStop, endStop }), [
+    ...startStop,
+    ...endStop,
+  ])
+  assert.equal(displayPath({ path }), path)
+})
+
+function check(model, painter, detail = false) {
+  const source = [...model.lines.values()].flatMap((l) => l.edges)
+  const shown = painter.net.geoms
+  assert.equal(shown.length, source.filter((e) => !e.omit).length)
+  const terminals = new Set(),
+    extra = new Set()
+  for (const e of shown) {
+    const raw = source[e.seq]
+    assert.equal(raw.line.id, e.line.id)
+    assert.equal(raw.key, e.key)
+    assert.ok(!raw.omit)
+    if (detail) assert.ok(e.overview)
+    if (!e.key) continue
+    const xy = e.geo.xy
+    assert.ok(xy.length >= 4 && xy.every(Number.isFinite))
+    for (const [id, i, stop] of [
+      [e.a, 0, e.startStop],
+      [e.b, xy.length - 2, e.endStop],
+    ]) {
+      const terminal = raw.line.adj.get(id).length === 1
+      if (!terminal && !stop) continue
+      const s = model.stations.get(id)
+      const label = raw.line.name + ' ' + s.name
+      assert.deepEqual(stop, [s.lon, s.lat], label)
+      assert.equal(xy[i], s.lon, label)
+      assert.equal(xy[i + 1], my(s.lat), label)
+      ;(terminal ? terminals : extra).add(raw.line.id + '/' + id)
+    }
+  }
+  for (const e of source) if (e.omit) assert.ok(!e.key && !e.a && !e.b)
+  assert.ok(terminals.size > 1200)
+  return [terminals.size, extra.size]
+}
+
+test('全国の全系統で広域・詳細ともに終端を駅に合わせ、非表示の線形でタップ判定をずらさない', async () => {
+  const urls = {}
+  const messages = []
+  const painter = new MapPainter(base, urls, (type) => messages.push(type))
+  painter.setData(paintData(net), true)
+  const counts = check(net, painter)
+  assert.deepEqual(counts, [1238, 27])
+  for (const key of Object.keys(catalog).filter((k) => k.startsWith('tile'))) {
+    const url = URL.createObjectURL(new Blob([bytes(key)]))
+    urls[key] = url
+    try {
+      await painter.loadTile(key)
+    } finally {
+      URL.revokeObjectURL(url)
+    }
+  }
+  assert.equal(messages.length, Object.keys(urls).length)
+  assert.ok(messages.every((type) => type === 'dirty'))
+  assert.deepEqual(check(net, painter, true), counts)
+  assert.equal(net.edges.size, 9611)
+  for (const id of ['s7356', 's7321']) {
+    const s = net.stations.get(id)
+    const e = painter.net.geoms.find((g) => g.a === id)
+    assert.ok(e.path[1] > s.lat)
+    // The first retained bend must be south of the terminal.
+    assert.ok(e.geo.xy[3] > my(s.lat))
+  }
+  for (const [name, a, b] of [
+    ['中央線・総武線各駅停車', 's3700', 's3743'],
+    ['伊勢崎線', 's3524', 's3526'],
+  ]) {
+    const e = painter.net.geoms.find((g) => g.line.name === name && g.a === a && g.b === b)
+    // Both approaches come from the north. They must not curl south of the station first.
+    const y = my(net.stations.get(b).lat)
+    assert.ok(e.geo.xy.at(-3) < y && e.geo.xy.at(-5) < y)
+  }
+  for (const name of ['東海道新幹線', '山陽新幹線']) {
+    const l = line(name)
+    const drawn = painter.net.geoms.filter((e) => e.line.id === l.id)
+    assert.equal(drawn.filter((e) => e.key).length, l.keys.length)
+    // The parallel through track east of Hiroshima rejoins the line.
+    if (name === '山陽新幹線')
+      assert.ok(drawn.filter((e) => !e.key).every((e) => e.path[0] === 132.4859))
+    if (name === '東海道新幹線') {
+      assert.equal(l.stations.length, 17)
+      assert.equal(drawn.length, 16)
+      assert.ok(l.edges.some((e) => e.omit && e.path[0] === 136.8498))
+    }
+  }
+  for (const name of ['石北線', '三岐線']) {
+    const l = line(name)
+    assert.ok(painter.net.geoms.some((e) => e.line.id === l.id && !e.key))
+  }
+  for (const [name, station] of [
+    ['池袋線', '飯能'],
+    ['江ノ島線', '藤沢'],
+    ['石北線', '遠軽'],
+    ['上越線', '越後湯沢'],
+    ['京王線', '新宿'],
+  ]) {
+    const l = line(name)
+    const id = l.stations.find((id) => net.stations.get(id).name === station)
+    assert.ok(l.adj.get(id).length >= 2)
+    assert.ok(
+      l.edges.some((e) => (e.a === id && e.startStop) || (e.b === id && e.endStop)),
+      name,
+    )
+  }
+  assert.equal(line('空港線', '名古屋鉄道').color, '#0072bc')
+})
+
+test('全過年度の始発・終着と折り返しを検査し、駅を結ぶ区間はすべて残す', () => {
+  const painter = new MapPainter(base, {}, () => {})
+  for (const key of Object.keys(catalog).filter((k) => /^y\d{4}$/.test(k))) {
+    const old = network(read(key))
+    painter.setData(paintData(old), false)
+    check(old, painter)
+    assert.ok(painter.net.geoms.every((e) => e.line.name !== '東海道新幹線' || e.key))
+  }
+})
+
+test('後楽園・春日と難波などの徒歩乗換を駅IDで区別し、別の同名駅にはつながない', () => {
+  const links = new Set()
+  for (const [a, b] of net.walks) {
+    const s = net.stations.get(a),
+      d = net.stations.get(b)
+    assert.notEqual(a, b)
+    assert.ok(
+      Math.hypot((s.lon - d.lon) * 92000, (s.lat - d.lat) * 111320) < 1000,
+      s.name + '/' + d.name,
+    )
+    links.add([a, b].sort().join('/'))
+  }
+  assert.equal(links.size, net.walks.length)
+  assert.equal(links.size, 269)
+  for (const [a, b] of [
+    ['s3542', 's3529'],
+    ['s7321', 's7356'],
+    ['s7305', 's7356'],
+  ])
+    assert.ok(links.has([a, b].sort().join('/')))
+  const other = [...net.stations.values()].find((s) => s.name === '春日' && s.id !== 's3529')
+  assert.ok(other)
+  assert.ok(!links.has([other.id, 's3542'].sort().join('/')))
+  const changed = new Map(net.stations)
+  changed.set('s3529', { name: '別駅' })
+  assert.ok(!walkingLinks(changed).some((p) => p.includes('s3529')))
+})
