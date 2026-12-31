@@ -658,3 +658,117 @@ progress {
     min-height: 0;
   }
 }
+
+/* Passenger stop diagrams share the line sheet so the map remains draggable. */
+.bar .action {
+  width: auto;
+  border-radius: 13px;
+}
+.patterns .pattern {
+  min-height: 40px;
+  padding: 7px 13px;
+  border-radius: 13px;
+  align-items: flex-start;
+  flex-direction: column;
+  gap: 1px;
+  background: var(--ice);
+  color: var(--blue);
+  font-size: 14px;
+  font-weight: 650;
+  text-align: left;
+}
+.pattern small {
+  font-size: 12px;
+  font-weight: 450;
+}
+.service-route, .legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin: 8px 0;
+  font-size: 14px;
+}
+.service-route .route-part {
+  min-height: 32px;
+  text-align: left;
+  font-weight: 600;
+}
+.route-part i {
+  width: 15px;
+  height: 5px;
+  border-radius: 4px;
+}
+.legend {
+  padding-block: 9px;
+  border-block: 1px solid var(--stroke);
+}
+.legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.stop-row {
+  display: flex;
+  width: 100%;
+  min-height: 46px;
+  justify-content: start;
+  text-align: left;
+  gap: 10px;
+}
+.stop-row span:last-child {
+  font-size: 14px;
+  margin-left: auto;
+  flex-shrink: 0;
+}
+.stop-row.pass {
+  color: var(--muted);
+  min-height: 40px;
+}
+.stop-row.pass b {
+  font-weight: 450;
+}
+.stop-row .stem {
+  width: 24px;
+  flex-shrink: 0;
+  align-self: stretch;
+  display: grid;
+  place-items: center;
+  background: linear-gradient(var(--before) 50%, var(--after) 50%) center / 4px 100% no-repeat;
+}
+.stem i, .legend i {
+  display: inline-block;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  border: 2px solid var(--fg);
+  background: var(--paper);
+}
+.stem i.some, .legend i.some {
+  background: #ffb441;
+}
+.stem i.pass, .legend i.pass {
+  width: 8px;
+  height: 8px;
+  border: 1px solid var(--muted);
+  background: var(--soft);
+}
+.download-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--stroke);
+}
+.download-row span {
+  flex: 1;
+}
+.download-row small {
+  display: block;
+}
+#progress:not(:empty) {
+  position: sticky;
+  top: 0;
+  padding: 8px;
+  background: var(--paper);
+  z-index: 1;
+}

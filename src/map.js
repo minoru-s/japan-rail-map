@@ -426,7 +426,7 @@ export class RailMap {
   // highlighting intentionally refresh it, since their edge sets can change.
   backdropLayers() {
     const t = this.state
-    return [t.dark, t.major, ...t.kinds, t.selected?.id, t.riding || t.edit ? this.revision : ''].join(
+    return [t.dark, t.major, ...t.kinds, t.selected?.id, t.service?.index, t.riding || t.edit ? this.revision : ''].join(
       '|',
     )
   }
@@ -455,7 +455,8 @@ export class RailMap {
     const state = {
       dark: t.dark,
       major: t.major,
-      kinds: t.kinds,
+      kinds: t.service ? [...new Set([...t.kinds, ...t.service.lines.map((l) => l.kind)])] : t.kinds,
+      service: t.service?.display,
       english: t.english,
       selected: t.selected?.id,
       focus: t.focus?.id,

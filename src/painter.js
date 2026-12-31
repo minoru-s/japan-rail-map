@@ -552,7 +552,7 @@ export class MapPainter {
       const geo = (z <= 7 || coarse) && e.overview ? e.overview : e.geo
       if (!inside(geo) || !t.kinds.includes(e.line.kind)) continue
       const l = e.line,
-        selected = l === t.selected,
+        selected = t.service ? t.service.keys.has(e.key) : l === t.selected,
         done = t.done.has(e.key),
         editing = selected && t.edit
       const highlight = editing ? t.mark.has(e.key) : selected
@@ -619,7 +619,7 @@ export class MapPainter {
     if (coarse) return {}
     // Station labels are anchored to the map, independent of viewport edges,
     // floating controls, tile resolution, and the distance travelled during a pan.
-    const layoutKey = [z, a, t.english, t.selected?.id, t.focus?.id, ...t.kinds].join('|')
+    const layoutKey = [z, a, t.english, t.selected?.id, t.service?.index, t.focus?.id, ...t.kinds].join('|')
     if (this.stationLayout?.key !== layoutKey) {
       this.stationLayout = {
         key: layoutKey,
@@ -648,8 +648,17 @@ export class MapPainter {
       for (const f of keys) target.add(f)
       return true
     }
-    const lead = t.selected
-    const list = lead
+    const lead = t.selected, service = t.service
+    const serves = (s) => service
+      ? service.stops.has(s.id) || service.some.has(s.id)
+      : s.lines.includes(lead)
+    const list = service
+      ? [
+          ...[...service.stops, ...service.some].map((id) => net.stations.get(id))
+            .sort((a, b) => b.weight - a.weight),
+          ...net.ranked.filter((s) => !serves(s)),
+        ]
+      : lead
       ? [
           ...lead.stations.map((id) => net.stations.get(id)).sort((a, b) => b.weight - a.weight),
           ...net.ranked.filter((s) => !s.lines.includes(lead)),
@@ -663,6 +672,7 @@ export class MapPainter {
       if (z > 10.9 && s.approaches) {
         for (const e of s.approaches) {
           if (!t.kinds.includes(e.line.kind)) continue
+          if (service && serves(s) && !service.keys.has(e.key)) continue
           const xy = e.geo.xy
           const [u, v] = vertex(
             e,
@@ -734,10 +744,10 @@ export class MapPainter {
       const first = s.rank > d.rank || (s.rank === d.rank && a < b)
       const main = first ? s : d,
         other = first ? d : s
-      if (other === t.focus || other.lines.includes(lead)) {
+      if (other === t.focus || serves(other)) {
         sharedNames.add(main)
         paired.set(other, main)
-      } else if (z >= main.labelZoom || main === t.focus || main.lines.includes(lead)) {
+      } else if (z >= main.labelZoom || main === t.focus || serves(main)) {
         sharedNames.add(other)
         paired.set(main, other)
       }
@@ -754,10 +764,10 @@ export class MapPainter {
         )
       )
         continue
-      const active = s === t.focus || s.lines.includes(lead)
+      const active = s === t.focus || serves(s)
       if (lead && !active && (z < s.markerZoom || z < 11.3)) continue
       if (
-        z < 8.6 &&
+        !service && z < 8.6 &&
         active &&
         lead &&
         s.weight < 3 &&
@@ -785,8 +795,9 @@ export class MapPainter {
       const hot = s.weight > 2 || active,
         major = s.weight > 10,
         visit = t.riding && t.visits.has(s.id)
-      const radius = clamp((z - 8) * 0.6, 1.45, 4) + (hot ? 1 : 0)
+      const radius = clamp((z - 8) * 0.6, 1.45, 4) + (service && active ? 2 : hot ? 1 : 0)
       const faded = !!lead && !active
+      const partial = service?.some.has(s.id)
       const entry = entries.get(labelKey)
       if (entry === false) continue
       if (!entry && !major && !active && z <= 10.9 && occupied.has(cellAt(x, y))) {
@@ -804,7 +815,7 @@ export class MapPainter {
           points,
           radius,
           mark ? '#165ae7' : faded ? color.muted : color.ink,
-          visit ? '#ffd152' : color.halo,
+          partial ? '#ffb441' : visit && !service ? '#ffd152' : color.halo,
           hot ? 1.6 : 1.05,
           mark,
         )

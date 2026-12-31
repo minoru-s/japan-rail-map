@@ -1,3 +1,4 @@
+import { applyJrKm } from './jr-km.js'
 import { attachGuides, guideDate, regionalServices } from './official.js'
 import { connectGuides, throughServices, separateServices } from './corridors.js'
 import { setTrackLimits } from './geometry.js'
@@ -115,6 +116,7 @@ export function network(raw) {
     )
   }
   separateServices(lines)
+  if (current) applyJrKm({ lines, stations, edges })
   const ranked = [...stations.values()].sort((a, b) => b.weight - a.weight)
   for (const s of ranked)
     s.query = norm([s.name, s.en, s.kana, ...s.lines.map((l) => l.numbers?.[s.id])].join(' '))
@@ -146,7 +148,7 @@ export function routes(line, from, to, limit = 4) {
   }
   return results
 }
-export function stats(net, book, kind = '全体', by = 'operatorName') {
+export function stats(net, book, kind = '全体', by = 'operatorName', primaryOnly = false) {
   const done = covered(book),
     visits = new Set(book.visits)
   const group = new Map(),
@@ -154,6 +156,7 @@ export function stats(net, book, kind = '全体', by = 'operatorName') {
   const all = new Set()
   function add(obj, e, known) {
     obj.count++
+    if (known && e.kmProvisional) obj.provisional = (obj.provisional || 0) + 1
     if (known) obj.km += Math.round(10 * e.km)
     else obj.unknown++
     if (done.has(e.key)) {
@@ -177,8 +180,9 @@ export function stats(net, book, kind = '全体', by = 'operatorName') {
             ? l.id
             : l.operatorName
       if (!group.has(name)) group.set(name, { km: 0, used: 0, unknown: 0, count: 0, done: 0 })
-      add(total, e, e.km > 0)
-      add(group.get(name), e, e.km > 0)
+      const known = e.km > 0 && (!primaryOnly || !e.kmProvisional)
+      add(total, e, known)
+      add(group.get(name), e, known)
     }
   }
   return {
