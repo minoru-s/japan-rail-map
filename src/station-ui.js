@@ -1,3 +1,4 @@
+import { passengerOperator, routeName, lineSubtitle } from './passenger-names.js'
 import { esc as h } from './model.js'
 import { stationResources } from './official.js'
 import { stationStyle } from './branding.js'
@@ -22,7 +23,8 @@ const marker = (l, id) => {
     ? badge(l, id)
     : '<i class="rail-icon" style="--line:' + h(color) + '">' + icon('train') + '</i>'
 }
-const listing = (name, detail) => '<span><b>' + h(name) + '</b><small>' + h(detail) + '</small></span>'
+const listing = (name, detail) =>
+  '<span><b>' + h(name) + '</b>' + (detail ? '<small>' + h(detail) + '</small>' : '') + '</span>'
 const stationRow = (action, id, symbol, label, detail) =>
   '<button class="row" data-act="' + action + '" data-id="' + h(id) + '">' +
   '<span class="route-symbol">' + symbol + '</span>' + listing(label, detail) + icon('chevron') + '</button>'
@@ -50,11 +52,14 @@ export function stationContent(net, s, current, visited, service) {
       h(service.name) + ' ・ ' + status + '　停車駅に戻る</button>'
   }
   lines += '<div class="station-list">' + s.lines.map((line) =>
-    stationRow('line', line.id, marker(line, s.id), line.name, line.operatorName)).join('') + '</div>'
+    stationRow('line', line.id, marker(line, s.id), routeName(line, s.id), lineSubtitle(line, s.id)),
+  ).join('') + '</div>'
   const pages = [{ id: 'routes', name: '路線', count: s.lines.length, html: lines }]
   if (walks.length) {
     const links = walks.map((other) => {
-      const info = [...new Set(other.lines.map((l) => other.name === s.name ? l.name : l.operatorName))]
+      const info = [...new Set(other.lines.map((l) =>
+        other.name === s.name ? routeName(l, other.id) : passengerOperator(l, other.id),
+      ))]
       return stationRow('station', other.id, '<i class="link-symbol">' + icon('walk') + '</i>',
         other.name, info.join('・'))
     }).join('')

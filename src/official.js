@@ -1,3 +1,4 @@
+import { passengerOperator, routeName } from './passenger-names.js'
 import { guides } from './official-data.js'
 
 // IDs in the atlas are specific to this release. Never infer an association
@@ -37,6 +38,19 @@ export function attachGuides(lines, stations) {
     }
     lines.set(id, line)
   }
+  // 富山地方鉄道 has two disconnected 本線 in the same atlas record. The
+  // 南富山駅前–電鉄富山駅・エスタ前 component uses the city tram guide.
+  const main = lines.get('l34c2fa25')
+  const tram = lines.get('l16071e0a')
+  if (main && tram) {
+    const pending = new Set(['s1991']) // 南富山駅前
+    const service = { brand: passengerOperator(tram), guide: tram.guide }
+    main.stationServices = {}
+    for (const id of pending) {
+      main.stationServices[id] = service
+      for (const edge of main.adj.get(id) || []) pending.add(edge.a === id ? edge.b : edge.a)
+    }
+  }
 }
 
 // A station can have several operators, each with multiple services. Give a
@@ -45,17 +59,25 @@ export function stationResources(station) {
   const direct = new Map(),
     indexes = new Map(),
     found = new Set()
+  const brandKey = (l) => l.operator + '/' + passengerOperator(l, station.id)
+  // Joint stations sometimes use a single page for two companies. Keep
+  // both names. Conversely, a municipal tram can have its own guide even
+  // when a sister service has a station-specific page.
+  function collect(group, url, line) {
+    const item = group.get(url) || { brands: new Set(), lines: new Set() }
+    item.brands.add(passengerOperator(line, station.id))
+    item.lines.add(routeName(line, station.id))
+    group.set(url, item)
+  }
   for (const l of station.lines) {
     const url = l.links?.[station.id]
     if (!url) continue
-    const operator = l.operatorName
-    const item = direct.get(url) || { operator, url, direct: true, lines: [] }
-    if (!item.lines.includes(l.name)) item.lines.push(l.name)
-    direct.set(url, item)
-    found.add(l.operator)
+    collect(direct, url, l)
+    found.add(brandKey(l))
   }
   const result = []
-  for (const item of direct.values()) {
+  for (const [url, { brands, lines }] of direct) {
+    const item = { operator: [...brands].join('・'), url, direct: true, lines: [...lines] }
     // The official JR East station index and timetable use the same station
     // IDs. All 1,626 matched the operator's three regional maps on 2026-12-31.
     const jrEast = item.url.match(
@@ -68,20 +90,23 @@ export function stationResources(station) {
         label: '駅情報・構内図',
       })
       item.label = '時刻表'
-    } else if ([...direct.values()].some((x) => x !== item && x.operator === item.operator)) {
+    } else if ([...direct.values()].some((x) =>
+      x.brands !== brands && [...brands].some((b) => x.brands.has(b)),
+    )) {
       item.label = item.lines.join('・') + 'の駅情報'
     } else item.label = '駅情報・時刻表'
     result.push(item)
   }
-  for (const l of station.lines)
-    if (l.guide && !found.has(l.operator) && !indexes.has(l.guide))
-      indexes.set(l.guide, {
-        operator: l.operatorName,
-        label: l.name + 'の路線案内',
-        url: l.guide,
-        direct: false,
-      })
-  return [...result, ...indexes.values()]
+  for (const l of station.lines) {
+    const guide = l.stationServices?.[station.id]?.guide || l.guide
+    if (guide && !found.has(brandKey(l)) && !direct.has(guide)) collect(indexes, guide, l)
+  }
+  for (const [url, { brands, lines }] of indexes) {
+    const operator = [...brands].join('・')
+    const name = [...lines].join('・')
+    result.push({ operator, label: name === operator ? '路線案内' : name + 'の路線案内', url, direct: false })
+  }
+  return result
 }
 // The JR West map names only part of these routes. Partition the existing
 // intervals rather than cloning a second set of ride keys. The identifiers

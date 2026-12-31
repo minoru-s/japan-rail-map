@@ -1,4 +1,7 @@
 import { norm } from './model.js'
+import {
+  passengerOperator, operatorAliases, routeName, skytree, hasSkytreeSection,
+} from './passenger-names.js'
 
 // Match an omitted company name only on its own lines. For example, the
 // 山陽 in 広電's 山陽女学園前 isn't the name of the operating company.
@@ -40,17 +43,6 @@ const destinations = new Map([
   ['三宮', ['三の宮']],
   ['西鉄福岡（天神）', ['福岡', 'ふくおか', 'fukuoka', '天神', 'てんじん', 'tenjin']],
 ])
-const shortNames = {
-  阪急電鉄: '阪急',
-  阪神電気鉄道: '阪神',
-  南海電気鉄道: '南海',
-  大阪市高速電気軌道: '大阪メトロ',
-  東京地下鉄: '東京メトロ',
-  西日本旅客鉄道: 'JR西日本',
-  東京モノレール: '東京モノレール',
-}
-const operator = (l) => shortNames[l.operator] || companyPrefixes.get(l.operator)?.[0] || l.operatorName
-
 // Cache per object so a map in another year never inherits a different
 // station's names, numbers or operators. Only normalize actual candidates.
 const cache = new WeakMap()
@@ -73,13 +65,26 @@ function terms(s) {
 const lineCache = new WeakMap()
 function lineTerms(line) {
   if (!lineCache.has(line)) {
-    const operators = [operator(line), line.operatorName, line.operator]
+    const operators = [...operatorAliases(line), companyPrefixes.get(line.operator)?.[0]]
     if (line.kind === 'JR') operators.push('JR')
+    // A section-specific brand may only qualify stops on that section.
+    const sections = new Map()
+    if (hasSkytreeSection(line)) {
+      const ids = new Set(line.stations.filter((id) => routeName(line, id).startsWith(skytree)))
+      for (const name of [skytree, 'スカイツリーライン']) sections.set(norm(name), ids)
+    }
+    for (const [id, { brand }] of Object.entries(line.stationServices || {})) {
+      const key = norm(brand)
+      if (!sections.has(key)) sections.set(key, new Set())
+      sections.get(key).add(id)
+    }
     lineCache.set(line, {
       name: norm(line.name),
       formal: norm(String(line.formal || '')),
       code: norm(line.code || ''),
-      operators: [...new Set(operators.map(norm))].sort((a, b) => b.length - a.length),
+      sections,
+      operators: [...new Set([...operators.filter(Boolean).map(norm), ...sections.keys()])]
+        .sort((a, b) => b.length - a.length),
     })
   }
   return lineCache.get(line)
@@ -100,10 +105,10 @@ export function searchNetwork(net, query) {
     metadata = []
   const qualified = new Map()
   for (const l of net.lines.values()) {
-    const { name, formal, code, operators } = lineTerms(l)
+    const { name, formal, code, operators, sections } = lineTerms(l)
     const op = operators.find((o) => k.startsWith(o))
     const suffix = op ? k.slice(op.length) : ''
-    if (suffix) qualified.set(l, suffix)
+    if (suffix) qualified.set(l, { suffix, ids: sections.get(op) })
     if (name === k || name === suffix || formal === k || code === k || op === k) exact.push(l)
     else if (name.startsWith(k) || (suffix && name.startsWith(suffix))) lines.push(l)
     else if (name.includes(k)) otherLines.push(l)
@@ -120,7 +125,10 @@ export function searchNetwork(net, query) {
     const names = terms(s)
     if (
       names.includes(k) ||
-      (qualified.size && s.lines.some((l) => qualified.has(l) && names.includes(qualified.get(l))))
+      (qualified.size && s.lines.some((l) => {
+        const match = qualified.get(l)
+        return match && (!match.ids || match.ids.has(s.id)) && names.includes(match.suffix)
+      }))
     )
       stations.push(s)
     else if (names.some((n) => n.startsWith(k))) (destination ? hubs : prefixes).push(s)
@@ -130,7 +138,9 @@ export function searchNetwork(net, query) {
 }
 
 export function stationSubtitle(s) {
-  const operators = [...new Set(s.lines.map(operator))]
-  const routes = operators.length === 1 ? s.lines.slice(0, 3).map((l) => l.name) : []
+  const operators = [...new Set(s.lines.map((l) => passengerOperator(l, s.id)))]
+  const routes = operators.length === 1
+    ? s.lines.map((l) => routeName(l, s.id)).filter((name) => name !== operators[0]).slice(0, 3)
+    : []
   return [s.pref, operators.join('・'), routes.join('・')].filter(Boolean).join('　')
 }

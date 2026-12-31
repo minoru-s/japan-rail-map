@@ -1,3 +1,6 @@
+import {
+  passengerOperator, operatorDetail, operatorLabels, routeName, lineSubtitle, hasSkytreeSection,
+} from './passenger-names.js'
 import { serviceIndex, serviceRide } from './services.js'
 import {
   badge, stationContent, visitLabel, switchStationTab, bindStationSheet, grabber, resizeStation,
@@ -125,7 +128,7 @@ const row = (act, id, s, sub = '', ic = '') =>
     id,
   )
 const chip = (act, id, s, on) => btn(act, h(s), 'chip' + (on ? ' on' : ''), id)
-const lrow = (l, id) => row('line', l.id, l.name, l.operatorName, badge(l, id))
+const lrow = (l, action = 'line') => row(action, l.id, routeName(l), lineSubtitle(l), badge(l))
 const srow = (s, l) =>
   row(
     'station',
@@ -312,7 +315,7 @@ function search() {
         .slice(0, 70)
         .map((item) =>
           item.edges
-            ? row('findLine', item.id, item.name, item.operatorName, badge(item))
+            ? lrow(item, 'findLine')
             : row('findStation', item.id, item.name, stationSubtitle(item), icon('pin')),
         )
         .join('')
@@ -423,8 +426,15 @@ function linePanel(l, keep = false) {
       '二子新地・高津は田園都市線の駅として表示しています。大井町線の一部の各駅停車も停車します。',
     )
   if (l.id === 'l16227e20' && live()) html += para('今宮戎・萩ノ茶屋は高野線のみ停車します。')
+  if (hasSkytreeSection(l))
+    html += para('浅草・押上〜東武動物公園は「東武スカイツリーライン」と案内されます。')
+  const brand = passengerOperator(l)
   if (l.guide && live())
-    html += guideLink(l.guide, l.operatorName + ' 公式サイト', '路線案内・駅情報（要通信）')
+    html += guideLink(l.guide, brand + ' 公式サイト', '路線案内・駅情報（要通信）')
+  for (const service of new Set(Object.values(l.stationServices || {})))
+    html += guideLink(service.guide, service.brand + ' 公式サイト', '路線案内・駅情報（要通信）')
+  const operator = operatorDetail(l)
+  if (operator !== brand) html += para('運営事業者　' + operator)
   if (l.formal && String(l.formal) !== l.name)
     html +=
       '<details class="colors"><summary>原典路線名</summary>' +
@@ -456,7 +466,7 @@ function linePanel(l, keep = false) {
           srow(net.stations.get(id), l),
       )
       .join('')
-  panel('line', l.name, html, fav('l:' + l.id), '', l.operatorName + (l.code ? '　' + l.code : ''))
+  panel('line', routeName(l), html, fav('l:' + l.id), '', [lineSubtitle(l), l.code].filter(Boolean).join('　'))
   showFlag()
   map.render()
 }
@@ -471,7 +481,7 @@ function serviceChips(line) {
     }).join('') + '</div>'
 }
 function serviceRow(item) {
-  const sub = [...new Set(item.lines.map((l) => l.name))].join('・')
+  const sub = [...new Set(item.lines.map((l) => routeName(l)))].join('・')
   return row('findService', item.index, item.name + '　' + item.section, sub, badge(item.lines[0]))
 }
 function serviceList(filter) {
@@ -495,13 +505,13 @@ function servicePanel(item, fit = false) {
   t.edit = false
   t.focus = null
   const { stops, some } = item.display
-  const operator = new Set(item.lines.map((l) => l.operatorName)).size > 1
+  const operator = new Set(item.lines.map((l) => l.operator)).size > 1
   let html = '<div class="actions">' +
     btn('fit', icon('fit') + (oldView ? '元の表示に戻る' : '全区間を表示')) +
     btn('serviceRecord', icon('edit') + '乗車を記録', 'primary') + '</div>' +
     '<div class="service-route">' +
     item.lines.map((l) => btn('line', '<i style="background:' + l.color + '"></i>' +
-      h(l.operatorName + ' ' + l.name), 'route-part', l.id)).join('') + '</div>' +
+      h([lineSubtitle(l), routeName(l)].filter(Boolean).join(' ')), 'route-part', l.id)).join('') + '</div>' +
     '<div class="legend"><span><i></i>停車 ' + stops.size + '駅</span>' +
     (some.size ? '<span><i class="some"></i>一部停車 ' + some.size + '駅</span>' : '') +
     '<span><i class="pass"></i>通過</span></div>' +
@@ -597,7 +607,7 @@ function record() {
       btn('routeSave', 'この区間を保存', 'primary'),
     '',
     '',
-    l.name,
+    routeName(l),
   )
   const choicesChanged = () => {
     const routesFound = routes(l, $('#from').value, $('#to').value)
@@ -649,7 +659,7 @@ function paint(all) {
       dateField(),
     '',
     'tiny',
-    t.selected.name,
+    routeName(t.selected),
   )
   showFlag()
   map.render()
@@ -749,7 +759,7 @@ function starred() {
       return k.startsWith('s:') && s
         ? row('findStation', s.id, s.name, s.pref, icon('pin'))
         : l
-          ? row('findLine', l.id, l.name, l.operatorName, badge(l))
+          ? lrow(l, 'findLine')
           : ''
     })
     .join('')
@@ -835,15 +845,17 @@ function dashboard() {
       'JRの駅間距離は補助資料による暫定値を含みます。') +
     '距離の集計対象外でも乗車区間は地図・区間数に反映されます。都道府県は駅位置から推定しています。',
   )
+  const labels = by === 'operatorName' ? operatorLabels(present) : null
   html += [...group.entries()]
     .sort((a, b) => b[1].done - a[1].done || b[1].km - a[1].km)
     .map(([name, o]) => {
       const l = by === 'line' ? present.lines.get(name) : null
+      const subtitle = l && lineSubtitle(l)
       const block =
         '<span><b>' +
-        h(l ? l.name : name) +
+        h(l ? routeName(l) : labels?.get(name) || name) +
         '</b><small>' +
-        (l ? h(l.operatorName) + '　' : '') +
+        (subtitle ? h(subtitle) + '　' : '') +
         o.done +
         ' / ' +
         o.count +
