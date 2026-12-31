@@ -28,8 +28,10 @@ function read(key, fallback) {
 function persist(key, data) {
   try {
     localStorage.setItem('tn-' + key, JSON.stringify(data))
+    return true
   } catch {
     toast('端末に保存できません。設定と空き容量を確認してください')
+    return false
   }
 }
 const book = read('book', empty()),
@@ -70,7 +72,7 @@ let map,
   request = 0
 let kind = '全体',
   by = 'operatorName',
-  where = null,
+  placeDraft = null,
   historyYear = 2020,
   compare = false
 const live = () => t.year === 2025
@@ -209,6 +211,7 @@ function home(riding = false) {
 const scaleBar = $('#scale'),
   compass = $('#north')
 let scaleWidth, scaleDistance, compassAngle
+const metersPerPixel = (lat, k) => (111319 * Math.cos((lat * Math.PI) / 180)) / k
 function emit(event, value) {
   if (event === 'ready') {
     $('#load').hidden = true
@@ -216,7 +219,7 @@ function emit(event, value) {
   }
   if (event === 'draw') {
     const { k, lat } = value,
-      mpp = (111319 * Math.cos((lat * Math.PI) / 180)) / k
+      mpp = metersPerPixel(lat, k)
     const target = 70 * mpp,
       base = 10 ** Math.floor(Math.log10(target)),
       m = (target / base >= 5 ? 5 : target / base >= 2 ? 2 : 1) * base
@@ -260,15 +263,7 @@ function emit(event, value) {
     if (value.length === 1) linePanel(value[0])
     else panel('choose', '路線を選択', value.map((l) => lrow(l)).join(''))
   }
-  if (event === 'place') {
-    where = value
-    panel(
-      'place',
-      '地点を保存',
-      '<input id="placeName" placeholder="地点名" maxlength="50">' +
-        btn('savePlace', 'お気に入りに追加', 'primary'),
-    )
-  }
+  if (event === 'place') placeForm(value)
   if (event === 'edge') {
     t.mark.has(value.key) ? t.mark.delete(value.key) : t.mark.add(value.key)
     $('#count').textContent = t.mark.size + ' 区間'
@@ -282,11 +277,15 @@ function search() {
     const k = norm(q.value)
     if (!k) {
       body().innerHTML =
-        '<h3>エリアへ移動</h3><div class="chips">' +
+        '<div class="area-heading"><h3>エリアへ移動</h3>' +
+        btn('addArea', icon('star') + '今の表示を保存', 'area-save') +
+        '</div><div class="chips city-list">' +
         Object.keys(cities)
           .map((city) => chip('city', city, city, false))
           .join('') +
-        '</div><h3>主要駅</h3>' +
+        '</div>' +
+        areaShortcuts() +
+        '<h3>主要駅</h3>' +
         ['東京', '名古屋', '大阪', '博多', '札幌', '仙台', '広島']
           .map((n) => net.ranked.find((s) => s.name === n))
           .filter(Boolean)
@@ -315,7 +314,6 @@ const cities = {
   東京: [139.765, 35.686, 12.55],
   横浜: [139.62, 35.46, 12.2],
   名古屋: [136.895, 35.167, 12.4],
-  三重: [136.55, 34.84, 9.6],
   京都: [135.755, 35, 12],
   大阪: [135.502, 34.68, 12.5],
   広島: [132.46, 34.396, 12.5],
@@ -566,6 +564,82 @@ function addRide(keys, from = '', to = '') {
   linePanel(l)
   toast('乗車記録を保存しました')
 }
+// Areas share the backup format of long-pressed points. A missing type
+// identifies a point saved by an earlier version of the application.
+function areaShortcuts() {
+  const chips = t.book.places
+    .map((p, i) =>
+      p.type === 'area'
+        ? btn('placeGo', icon('star') + '<span>' + h(p.name) + '</span>', 'chip area-chip', i)
+        : '',
+    )
+    .join('')
+  return chips ? '<h3>お気に入りのエリア</h3><div class="chips">' + chips + '</div>' : ''
+}
+function areaWidth({ lat, z }) {
+  const m = metersPerPixel(lat, (2 ** z * 256) / 360) * map.w
+  const distance =
+    m < 1000
+      ? Math.round(m) + ' m'
+      : (m / 1000).toLocaleString('ja', { maximumFractionDigits: m < 10000 ? 1 : 0 }) + ' km'
+  return '表示幅 約' + distance
+}
+function placeForm(place, index = null) {
+  // Snapshot the view before opening the keyboard or receiving a GPS update.
+  placeDraft = { place, index }
+  const area = place.type === 'area'
+  const label = area ? 'エリア' : '地点'
+  const edit = index !== null
+  const title = label + (edit ? 'を編集' : 'を保存')
+  const input =
+    '<input id="placeName" aria-label="' +
+    label +
+    '名" placeholder="' +
+    (area ? 'エリア名（例：東京駅周辺）' : '地点名') +
+    '" maxlength="50">'
+  panel(
+    'place',
+    title,
+    input +
+      '<div class="actions">' +
+      (edit ? btn('placeDelete', '削除', 'action', index) : '') +
+      btn('savePlace', edit ? '変更を保存' : 'お気に入りに追加', 'primary') +
+      '</div>',
+    '',
+    '',
+    area ? (edit ? areaWidth(place) : '中心位置と縮尺を保存　' + areaWidth(place)) : '',
+  )
+  const el = $('#placeName')
+  el.value = place.name || ''
+  el.onkeydown = (event) => {
+    if (event.key === 'Enter' && !event.isComposing) savePlace()
+  }
+  el.focus()
+}
+function savePlaces(places) {
+  const next = { ...t.book, places }
+  if (!persist('book', next)) return false
+  t.book = next
+  return true
+}
+function savePlace() {
+  const { place, index } = placeDraft
+  const label = place.type === 'area' ? 'エリア' : '地点'
+  const places = [...t.book.places]
+  let name = $('#placeName').value.trim() || place.name
+  if (!name) {
+    const names = new Set(places.map((p) => p.name))
+    let n = 1
+    do {
+      name = label + ' ' + n++
+    } while (names.has(name))
+  }
+  places[index ?? places.length] = { ...place, name }
+  if (!savePlaces(places)) return
+  if (index === null) close()
+  else starred()
+  toast(label + 'を保存しました')
+}
 function starred() {
   const rows = t.book.favorites
     .map((k) => {
@@ -579,20 +653,32 @@ function starred() {
           : ''
     })
     .join('')
-  const places = t.book.places
-    .map(
-      (p, i) =>
-        '<div class="row">' +
-        btn('placeGo', icon('pin') + h(p.name), '', i) +
-        '<span></span>' +
-        btn('placeDelete', '削除', 'action', i) +
-        '</div>',
-    )
-    .join('')
+  const saved = (area) =>
+    t.book.places
+      .map((p, i) => {
+        if ((p.type === 'area') !== area) return ''
+        return (
+          '<div class="saved-place">' +
+          row('placeGo', i, p.name, area ? areaWidth(p) : '', icon(area ? 'map' : 'pin')) +
+          btn('editPlace', '編集', 'action', i) +
+          '</div>'
+        )
+      })
+      .join('')
+  const areas = saved(true)
+  const points = saved(false)
   panel(
     'starred',
     'お気に入り',
-    rows + places || para('駅や路線の星印で保存できます。地図を長押しすると好きな地点を登録できます。'),
+    '<div class="actions">' +
+      btn('addArea', icon('plus') + '表示中のエリアを保存', 'primary') +
+      '</div>' +
+      (areas ? '<h3>エリア</h3>' + areas : '') +
+      (rows ? '<h3>駅・路線</h3>' + rows : '') +
+      (points ? '<h3>地点</h3>' + points : '') +
+      (areas || rows || points
+        ? ''
+        : para('駅や路線は詳細画面の星印から、地点は地図を長押しして保存できます。')),
   )
 }
 const pct = (u, d) => (d ? ((100 * u) / d).toFixed(1) + '%' : '—')
@@ -701,7 +787,7 @@ function menu() {
     'menu',
     '鉄路ノート',
     row('city', '全国', '全国を表示', '', icon('fit')) +
-      row('starred', '', 'お気に入り', '駅・路線・保存した地点', icon('star')) +
+      row('starred', '', 'お気に入り', 'エリア・駅・路線・地点', icon('star')) +
       row('stats', '', '乗りつぶし統計', '距離・訪問駅・事業者別の記録', icon('stats')) +
       row('log', '', '生涯の乗車記録', '', icon('time')) +
       row('offline', '', 'オフライン地図', '全国・過去年の保存と削除', icon('download')) +
@@ -1062,25 +1148,19 @@ const handlers = {
     if (!live()) home()
     starred()
   },
-  savePlace: () => {
-    t.book.places.push({
-      ...where,
-      name: $('#placeName').value.trim() || '地点 ' + (t.book.places.length + 1),
-    })
-    update()
-    close()
-    toast('地点を保存しました')
+  addArea: () => {
+    const { lon, lat, z } = t.view
+    placeForm({ type: 'area', lon, lat, z })
   },
+  editPlace: (id) => placeForm(t.book.places[+id], +id),
+  savePlace,
   placeGo: (id) => {
     go(t.book.places[+id])
     close()
   },
   placeDelete: (id) => {
-    if (confirm('保存した地点を削除しますか？')) {
-      t.book.places.splice(+id, 1)
-      update()
-      starred()
-    }
+    if (!confirm('「' + t.book.places[+id].name + '」をお気に入りから削除しますか？')) return
+    if (savePlaces(t.book.places.filter((_, i) => i !== +id))) starred()
   },
   record,
   paint: () => paint(false),

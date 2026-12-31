@@ -398,6 +398,60 @@ h3 {
   padding: 7px 13px;
   min-height: 36px;
 }
+.city-list .chip {
+  flex: 1 0 14%;
+  padding-inline: 3px;
+  min-height: 40px;
+}
+@media (max-width: 345px) {
+  .city-list .chip {
+    flex-basis: 20%;
+  }
+}
+.area-heading,
+.saved-place {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.area-heading h3 {
+  margin: 0;
+}
+.area-save {
+  min-height: 40px;
+  font-weight: 650;
+  font-size: 13px;
+  color: var(--blue);
+}
+.area-save svg,
+.area-chip svg {
+  width: 16px;
+}
+.area-chip {
+  max-width: 100%;
+  background: var(--ice);
+  color: var(--blue);
+}
+.area-chip svg {
+  fill: currentColor;
+}
+.area-chip span {
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.saved-place {
+  border-bottom: 1px solid var(--stroke);
+}
+.saved-place:last-child {
+  border: 0;
+}
+.saved-place .row {
+  border: 0;
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 .chip.on {
   background: var(--ice);
   color: var(--blue);
