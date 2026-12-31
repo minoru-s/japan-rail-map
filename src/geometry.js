@@ -20,6 +20,8 @@ export function setTrackLimits(line, stations) {
   function terminal(id, other, x, y) {
     const s = stations.get(id)
     if (!Number.isFinite(s.lon) || !Number.isFinite(s.lat)) return
+    // Align the old terminus and the added approach without marking a terminus.
+    if (line.pivot === id) return [s.lon, s.lat]
     if (
       line.adj.get(id)?.length !== 1 &&
       !turns.get(key)?.has(s.name) &&

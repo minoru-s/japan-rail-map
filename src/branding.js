@@ -48,11 +48,44 @@ const yoroNumbers = {
   揖斐: 'I10',
 }
 
+// Stations shared with the Sky Access service keep their HS numbers.
+const naritaNumbers = {
+  京成高砂: 'KS10',
+  新柴又: 'HS01',
+  矢切: 'HS02',
+  北国分: 'HS03',
+  秋山: 'HS04',
+  東松戸: 'HS05',
+  松飛台: 'HS06',
+  大町: 'HS07',
+  新鎌ヶ谷: 'HS08',
+  西白井: 'HS09',
+  白井: 'HS10',
+  小室: 'HS11',
+  千葉ニュータウン中央: 'HS12',
+  印旛日本医大: 'HS14',
+  印西牧の原: 'HS13',
+  成田湯川: 'KS43',
+  空港第2ビル: 'KS41',
+  成田空港: 'KS42',
+}
+
 export function applyBranding(line, stations, routes) {
   const name = line.operator === '大阪市高速電気軌道' ? line.name.normalize('NFKC') : line.name
   const style =
     styles.get(line.operator + '/' + name) || styles.get(line.operator + '/' + passengerName(line))
   if (line.operator === '大阪市高速電気軌道' && name === '8号線(今里筋線)') line.code ??= 'I'
+  if (
+    (line.operator === '北総鉄道' && name === '北総線') ||
+    (line.operator === '京成電鉄' && name === '成田空港線')
+  ) {
+    line.code = name === '北総線' ? 'HS' : 'KS'
+    line.numbers ??= {}
+    for (const id of line.stations) {
+      const number = naritaNumbers[stations.get(id).name]
+      if (number) line.numbers[id] = number
+    }
+  }
   if (!style) return
   line.color = style.color
   line.brand = { source: style.source, note: style.note, sections: [] }
@@ -118,6 +151,9 @@ function passengerName({ operator, name }) {
     if (name === '1号線' || name === '3号線') return 'ブルーライン'
     if (name === '4号線') return 'グリーンライン'
   }
+  if (operator === '京成電鉄' && name === '成田空港線') return '成田スカイアクセス線'
+  if (operator === '名古屋ガイドウェイバス' && name === 'ガイドウェイバス志段味線')
+    return 'ゆとりーとライン'
   if (operator === '広島高速交通' && name === '広島新交通1号線') return 'アストラムライン'
   return name
 }

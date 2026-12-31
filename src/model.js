@@ -1,3 +1,4 @@
+import { throughServices, separateServices } from './corridors.js'
 import { setTrackLimits } from './geometry.js'
 import { walkingLinks } from './transfers.js'
 import { applyBranding, passengerLines } from './branding.js'
@@ -87,7 +88,9 @@ export function network(raw) {
     applyBranding(line, stations, routes)
   }
   const lines = passengerLines(raw.lines)
+  throughServices(lines, stations, edges)
   for (const line of lines.values()) {
+    if (line.pivot && line.operator === '近畿日本鉄道') applyBranding(line, stations, routes)
     for (const e of line.edges) e.line = line
     for (const id of line.stations) {
       const s = stations.get(id)
@@ -97,6 +100,7 @@ export function network(raw) {
     setTrackLimits(line, stations)
     line.query = norm([line.name, line.formal, line.operator, line.operatorName, line.code].join(' '))
   }
+  separateServices(lines)
   const ranked = [...stations.values()].sort((a, b) => b.weight - a.weight)
   for (const s of ranked)
     s.query = norm([s.name, s.en, s.kana, ...s.lines.map((l) => l.numbers?.[s.id])].join(' '))

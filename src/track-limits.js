@@ -2,6 +2,8 @@
 // track length, so a later timetable or network update cannot hide a station pair.
 // [operator, route, nearest stop for review, [lon1, lat1, lon2, lat2], ...]
 export const extraTracks = [
+  ['北総鉄道', '北総線', '印西牧の原', [140.1732, 35.8015, 140.1788, 35.7984]],
+  ['京成電鉄', '成田スカイアクセス線', '印西牧の原', [140.1732, 35.8015, 140.1788, 35.7984]],
   [
     '九州旅客鉄道',
     '三角線',

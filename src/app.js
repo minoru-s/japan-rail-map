@@ -1,3 +1,4 @@
+import { searchNetwork, stationSubtitle } from './search.js'
 import { stationStyle } from './branding.js'
 import { RailMap } from './map.js'
 import { icon } from './icons.js'
@@ -293,33 +294,13 @@ function search() {
           .join('')
       return
     }
-    const results = []
-    for (const s of net.ranked)
-      if (s.query.includes(k)) results.push([norm(s.name) === k ? 0 : s.query.startsWith(k) ? 2 : 4, s])
-    for (const l of net.lines.values())
-      if (l.query.includes(k)) results.push([norm(l.name) === k ? 0 : l.query.startsWith(k) ? 1 : 3, l])
-    results.sort((a, b) => a[0] - b[0])
     body().innerHTML =
-      results
+      searchNetwork(net, q.value)
         .slice(0, 70)
-        .map(([, item]) =>
+        .map((item) =>
           item.edges
             ? row('findLine', item.id, item.name, item.operatorName, badge(item))
-            : row(
-                'findStation',
-                item.id,
-                item.name,
-                [
-                  item.pref,
-                  item.lines
-                    .slice(0, 3)
-                    .map((l) => l.name)
-                    .join('・'),
-                ]
-                  .filter(Boolean)
-                  .join('　'),
-                icon('pin'),
-              ),
+            : row('findStation', item.id, item.name, stationSubtitle(item), icon('pin')),
         )
         .join('') || para('該当する駅・路線がありません。漢字の駅名でも検索できます。')
     body().scrollTop = 0
@@ -388,7 +369,7 @@ function station(s) {
             'station',
             x.id,
             x.name,
-            [...new Set(x.lines.map((l) => l.operatorName))].join('・'),
+            [...new Set(x.lines.map((l) => (x.name === s.name ? l.name : l.operatorName)))].join('・'),
             icon('pin'),
           ),
         )
@@ -455,6 +436,12 @@ function linePanel(l, keep = false) {
         km(known.reduce((s, n) => s + Math.round(n * 10), 0)) +
         ' km' +
         (known.length < l.keys.length ? '（一部区間のみ）' : ''),
+    )
+  if (l.id === 'l9ce3ae91') html += para('高架の専用区間（大曽根〜小幡緑地）を表示しています。')
+  if (l.id === 'lea2e37fa' && l.pivot) html += para('京都線は中津にホームがなく、全列車が通過します。')
+  if (l.id === 'l4f6f1470' && l.pivot)
+    html += para(
+      '二子新地・高津は田園都市線の駅として表示しています。大井町線の一部の各駅停車も停車します。',
     )
   if (l.formal && String(l.formal) !== l.name)
     html +=

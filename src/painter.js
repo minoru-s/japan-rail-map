@@ -1,3 +1,4 @@
+import { joinPaths } from './corridors.js'
 import { displayPath } from './geometry.js'
 import { clamp } from './model.js'
 import { unpackUrl } from './assets.js'
@@ -89,18 +90,22 @@ export function paintData(net) {
         stations,
         solidBadge,
         continuation,
-        edges: edges.map(({ path, a, b, key, color, code, offset, startStop, endStop, omit }) => ({
-          startStop,
-          endStop,
-          omit,
-          path,
-          a,
-          b,
-          key,
-          color,
-          code,
-          offset,
-        })),
+        edges: edges.map(
+          ({ path, a, b, key, color, code, offset, startStop, endStop, omit, via, taper }) => ({
+            via,
+            taper,
+            startStop,
+            endStop,
+            omit,
+            path,
+            a,
+            b,
+            key,
+            color,
+            code,
+            offset,
+          }),
+        ),
       }),
     ),
     ranked: net.ranked.map(({ lon, lat, name, en, weight, id, terminal }) => ({
@@ -202,6 +207,24 @@ function stationLevels(stations) {
   return ranked
 }
 
+// Sparse overview paths can have just two vertices. Give a parallel
+// section room to separate even when both ends converge at a station.
+function trackGeometry(e, path) {
+  let p = displayPath(e, path)
+  if (e.taper && p.length <= 8) {
+    const pts = p.slice(0, 2)
+    for (let i = 2; i < p.length; i += 2) {
+      for (const f of [0.14, 0.86]) {
+        if (f < 0.5 ? i !== 2 || !(e.taper & 1) : i !== p.length - 2 || !(e.taper & 2)) continue
+        pts.push(p[i - 2] + (p[i] - p[i - 2]) * f, p[i - 1] + (p[i + 1] - p[i - 1]) * f)
+      }
+      pts.push(p[i], p[i + 1])
+    }
+    p = pts
+  }
+  return prep(p)
+}
+
 function prepare({ lines, ranked, walks = [] }) {
   const stations = new Map(ranked.map((s) => [s.id, { ...s, y: my(s.lat), lines: [] }]))
   const geoms = [],
@@ -216,7 +239,7 @@ function prepare({ lines, ranked, walks = [] }) {
       e.seq = seq++
       if (e.omit) continue
       e.line = l
-      e.geo = prep(displayPath(e))
+      e.geo = trackGeometry(e, e.path)
       geoms.push(e)
       if (e.key)
         for (const id of [e.a, e.b]) {
@@ -233,6 +256,16 @@ function prepare({ lines, ranked, walks = [] }) {
         }
     }
   }
+  // Detail tiles keep the original line/index keys. Rebuild derived services
+  // when any constituent section arrives, even across a tile boundary.
+  for (const e of geoms)
+    if (e.via) {
+      e.parts = e.via.map(([id, i, reverse]) => {
+        const part = tileEdges.get(id)[i]
+        ;(part.dependents ??= []).push(e)
+        return [part, reverse]
+      })
+    }
   for (const [a, b] of walks) {
     const s = stations.get(a),
       d = stations.get(b)
@@ -334,12 +367,24 @@ export class MapPainter {
     this.tileStatus.add(key)
     try {
       const tile = await unpackUrl(this.urls[key])
+      const changed = new Set()
       for (const [id, i, p] of tile) {
         const e = this.current.tileEdges.get(id)?.[i]
         if (e && !e.omit) {
           e.overview ??= e.geo
-          e.geo = prep(displayPath(e, p))
+          e.geo = trackGeometry(e, p)
+          if (e.dependents) {
+            e.detail = p
+            for (const target of e.dependents) changed.add(target)
+          }
         }
+      }
+      for (const e of changed) {
+        e.overview ??= e.geo
+        e.geo = trackGeometry(
+          e,
+          joinPaths(e.parts.map(([part, rev]) => [part.detail || part.path, rev])),
+        )
       }
       if (this.net === this.current) this.notify('dirty')
     } catch {
@@ -438,7 +483,7 @@ export class MapPainter {
       traces = [],
       tags = []
     const groups = new Map()
-    const offsetScale = width * clamp((z - 9) / 2, 0, 1)
+    const offsetScale = width * clamp((z - 7.5) / 2, 0, 1)
     // Project stops with the same rotation, service offsets and terminal
     // taper as the rendered polyline, including approaches beyond the frame.
     const vertex = (e, xy, i, offset) => {
@@ -451,8 +496,9 @@ export class MapPainter {
           d = Math.hypot(ux, uy) * k || 1
         // Parallel services meet at the terminal marker.
         let shift = offset
-        if (e.startStop) shift *= Math.min(1, (Math.hypot(xy[i] - xy[0], xy[i + 1] - xy[1]) * k) / 24)
-        if (e.endStop)
+        if (e.startStop || e.taper & 1)
+          shift *= Math.min(1, (Math.hypot(xy[i] - xy[0], xy[i + 1] - xy[1]) * k) / 24)
+        if (e.endStop || e.taper & 2)
           shift *= Math.min(1, (Math.hypot(xy[i] - xy.at(-2), xy[i + 1] - xy.at(-1)) * k) / 24)
         x -= (shift * (ux * si + uy * co)) / d
         y += (shift * (ux * co - uy * si)) / d
@@ -481,7 +527,15 @@ export class MapPainter {
                 ? 1.2
                 : 0.7
             : 1)
-      const order = faded ? 0 : highlight ? 3 : l.code ? 2 : 1
+      const order = faded
+        ? 0
+        : highlight
+          ? 4
+          : l.code === 'HS'
+            ? 3
+            : l.code || l.name === 'ゆとりーとライン'
+              ? 2
+              : 1
       const key = ink + thick + ':' + order
       if (!groups.has(key)) groups.set(key, { ink, thick, order, path: new Path2D() })
       const group = groups.get(key),
@@ -503,7 +557,7 @@ export class MapPainter {
       }
       if (coarse) continue
       traces.push([e, pts])
-      if (!faded && l.code && z >= 10.9 && pts.length >= 4) {
+      if (!faded && (l.code || l.name === 'ゆとりーとライン') && z >= 10.9 && pts.length >= 4) {
         const j = Math.floor(pts.length / 4) * 2
         tags.push([l, pts[j], pts[j + 1], e.color || l.color, e.code || l.code])
       }
@@ -618,6 +672,29 @@ export class MapPainter {
       c.stroke(dotted)
       c.setLineDash([])
     }
+    // Walking transfers remain distinct, independently tappable stations.
+    // Share a name while both stops fit close together. Choose the primary
+    // by rank and ID, independently of panning, and honor line filters.
+    const sharedNames = new Set(),
+      paired = new Map()
+    for (const [a, b] of net.walks) {
+      const s = net.stations.get(a),
+        d = net.stations.get(b)
+      if (s.name !== d.name || !visible(s) || !visible(d)) continue
+      const [x, y] = stopPositions(s)[0],
+        [u, v] = stopPositions(d)[0]
+      if (Math.hypot(x - u, y - v) > 180) continue
+      const first = s.rank > d.rank || (s.rank === d.rank && a < b)
+      const main = first ? s : d,
+        other = first ? d : s
+      if (other === t.focus || other.lines.includes(lead)) {
+        sharedNames.add(main)
+        paired.set(other, main)
+      } else if (z >= main.labelZoom || main === t.focus || main.lines.includes(lead)) {
+        sharedNames.add(other)
+        paired.set(main, other)
+      }
+    }
     // Reserve station centers first so that a later marker cannot cover an earlier name.
     const candidates = []
     for (const s of list) {
@@ -686,10 +763,16 @@ export class MapPainter {
         )
         for (const [u, v] of points) stops.push([u, v, s])
       }
-      if (faded && z < 12.5) continue
+      if (sharedNames.has(s) || (faded && z < 12.5)) continue
       if (!active && z < s.labelZoom) continue
       const size = Math.round(clamp(z * 0.7 + 4, 10, 15) + (major ? 3 : hot ? 1 : 0))
-      const en = t.english && s.en
+      const peer = !anchor && paired.get(s)
+      const distinguish =
+        !peer &&
+        z > 11 &&
+        s.lines.length === 1 &&
+        s.peers?.some((p) => p.name === s.name && p.lines.some((l) => t.kinds.includes(l.kind)))
+      const en = (t.english && s.en) || (distinguish && s.lines[0].name)
       const ft = (hot ? '700 ' : '500 ') + size + 'px ' + font
       let placement = entry
       if (!placement) {
@@ -710,7 +793,8 @@ export class MapPainter {
           [-tw / 2, -gap - th],
           [-tw / 2, gap],
         ]
-        const options = active && z < 11.5 ? [...vertical, ...side] : [...side, ...vertical]
+        const options =
+          distinguish || (active && z < 11.5) ? [...vertical, ...side] : [...side, ...vertical]
         options.push([gap, -gap - th], [-gap - tw, gap])
         if (z >= 11.3) options.push([-gap - tw, -gap - th], [gap, gap])
         if (points.length > 1 || (z > 11 && s.peers)) {
@@ -723,6 +807,23 @@ export class MapPainter {
               return (x * co - y * si) * (u + tw / 2) + (x * si + y * co) * (v + th / 2) > 0
             })
           options.sort((a, b) => priority(a) - priority(b))
+        }
+        // Center a shared label beside the dotted link. Keep both stop hits.
+        if (peer) {
+          const [px, py] = stopPositions(peer)[0]
+          const dx = px - x,
+            dy = py - y
+          if (Math.abs(dx) >= Math.abs(dy)) {
+            options.unshift(
+              [dx / 2 - tw / 2, Math.min(0, dy) - gap - th - 3],
+              [dx / 2 - tw / 2, Math.max(0, dy) + gap + 3],
+            )
+          } else {
+            options.unshift(
+              [Math.max(0, dx) + gap + 3, dy / 2 - th / 2],
+              [Math.min(0, dx) - gap - tw - 3, dy / 2 - th / 2],
+            )
+          }
         }
         placement = { offset: null }
         for (const [u, v] of options) {
@@ -773,6 +874,22 @@ export class MapPainter {
     for (const [l, x, y, ink, code] of tags) {
       const symbol = l.id + code + ink
       if (tagged.has(symbol) || x < -pad || x > w + pad || y < -pad || y > h + pad) continue
+      if (!code) {
+        c.font = '700 12px ' + font
+        const half = c.measureText(l.name).width / 2
+        for (const ty of [y - 14, y + 14]) {
+          if (!reserve(x - half, ty - 8, x + half, ty + 8)) continue
+          tagged.add(symbol)
+          c.lineWidth = 3.5
+          c.strokeStyle = color.halo
+          c.fillStyle = ink
+          c.strokeText(l.name, x, ty)
+          c.fillText(l.name, x, ty)
+          labels.push([x - half, ty - 8, x + half, ty + 8, l])
+          break
+        }
+        continue
+      }
       if (!reserve(x - 13, y - 12, x + 13, y + 12)) continue
       tagged.add(symbol)
       labels.push([x - 13, y - 12, x + 13, y + 12, l])
