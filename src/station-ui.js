@@ -34,54 +34,53 @@ const stationRow = (action, id, symbol, label, detail) =>
   '<button class="row" data-act="' + action + '" data-id="' + h(id) + '">' +
   '<span class="route-symbol">' + symbol + '</span>' + listing(label, detail) + icon('chevron') + '</button>'
 
-function guideRoutes(lines, id) {
-  return '<span class="guide-routes">' + lines.map((line) => {
-    const name = routeName(line, id)
-    return '<span class="guide-route">' + badge(line, id) +
-      (name === passengerOperator(line, id) ? '' : '<span>' + h(name) + '</span>') + '</span>'
-  }).join('') + '</span>'
+function guideRoutes(lines, id, showBrand) {
+  const brands = new Map()
+  for (const line of lines) {
+    const brand = passengerOperator(line, id)
+    if (!brands.has(brand)) brands.set(brand, [])
+    brands.get(brand).push(line)
+  }
+  return [...brands].map(([brand, served]) => {
+    const inline = served.length === 1 && routeName(served[0], id) === brand
+    const heading = showBrand && !inline ? '<b>' + h(brand) + '</b>' : ''
+    return heading + served.map((line) => {
+      const name = h(routeName(line, id))
+      return '<div class="guide-route"><span class="guide-symbol">' + badge(line, id) + '</span>' +
+        (inline ? '<b>' + name + '</b>' : '<span>' + name + '</span>') + '</div>'
+    }).join('')
+  }).join('')
 }
 
-function guideLink(resource, title, routes = '') {
-  const { operator, url, label } = resource
+function guideLink({ operator, url, label, direct }) {
   const warning = url.startsWith('http:') ? '（HTTP）' : ''
+  const detail = label === '駅情報・時刻表' ? '時刻表・駅情報' : label
+  const title = !direct ? '路線案内' : detail.endsWith('の駅情報') ? '駅情報' : detail
   return '<a class="guide-link" href="' + h(url) + '" target="_blank" rel="noopener noreferrer"' +
-    ' aria-label="' + h(operator + ' ' + label + warning) + '">' + routes +
-    '<span class="guide-destination">' + h(title + warning) + icon('external') + '</span></a>'
+    ' aria-label="' + h(operator + ' ' + detail + warning) + '">' +
+    '<span>' + h(title + warning) + '</span>' + icon('external') + '</a>'
 }
 
 function guideList(station, resources) {
+  // Group by destination's routes. JR East shares numbers across two links,
+  // while Osaka Metro can have a separate station page for each line.
   const companies = new Map()
   for (const resource of resources) {
     if (!/^https?:\/\//.test(resource.url)) continue
-    if (!companies.has(resource.operator)) companies.set(resource.operator, [])
-    companies.get(resource.operator).push(resource)
+    if (!companies.has(resource.operator)) companies.set(resource.operator, new Map())
+    const groups = companies.get(resource.operator)
+    const key = resource.lineIds.join(',')
+    if (!groups.has(key)) groups.set(key, [])
+    groups.get(key).push(resource)
   }
-  const linesFor = (resource) => station.lines.filter((l) => resource.lineIds.includes(l.id))
-  return [...companies].map(([operator, links]) => {
-    const first = links[0]
-    // Separate platform pages (e.g. 天王寺) each need their own route badges.
-    if (links.some((link) => link.lineIds.some((id) => !first.lineIds.includes(id)))) {
-      return '<div class="guide-group guide-split"><b>' + h(operator) + '</b>' +
-        links.map((link) => guideLink(link, link.direct ? '駅情報' : '路線案内',
-          guideRoutes(linesFor(link), station.id))).join('') + '</div>'
-    }
-    // A joint station may have only one link. Keep each company's numbers
-    // underneath its own name without duplicating the shared destination.
-    const lines = linesFor(first)
-    const brands = new Set(lines.map((line) => passengerOperator(line, station.id)))
-    const actions = links.map((link) =>
-      guideLink(link, link.direct ? link.label : '路線案内')).join('')
-    return '<div class="guide-group' + (links.length === 1 ? ' guide-single' : '') + '">' +
-      [...brands].map((brand, i) => {
-        const served = lines.filter((l) => passengerOperator(l, station.id) === brand)
-        const inline = served.length === 1 && routeName(served[0], station.id) === brand
-        const routes = guideRoutes(served, station.id)
-        return '<div class="guide-head"><span class="guide-brand"><b>' + h(brand) + '</b>' +
-          (inline ? routes : '') + '</span>' +
-          (i ? '' : '<div class="guide-actions">' + actions + '</div>') + '</div>' +
-          (inline ? '' : routes)
-      }).join('') + '</div>'
+  return [...companies].map(([operator, groups]) => {
+    const heading = groups.size > 1 ? '<b>' + h(operator) + '</b>' : ''
+    return '<div class="guide-group">' + heading + [...groups.values()].map((links) => {
+      const lines = station.lines.filter((l) => links[0].lineIds.includes(l.id))
+      return '<div class="guide-entry"><div class="guide-routes">' +
+        guideRoutes(lines, station.id, groups.size === 1) + '</div>' +
+        '<div class="guide-actions">' + links.map(guideLink).join('') + '</div></div>'
+    }).join('') + '</div>'
   }).join('')
 }
 
@@ -105,8 +104,7 @@ export function stationContent(net, s, current, visited, service) {
   const routes = { id: 'routes', name: '路線一覧', count: s.lines.length, html: lines }
   const pages = resources.length ? [{
     id: 'guide', name: '時刻表・駅情報',
-    html: '<h3 id="official-links">公式サイト<small>' + icon('globe') + '要通信</small></h3>' +
-      '<div class="station-list">' + guideList(s, resources) + '</div>',
+    html: '<div id="official-links" role="group" aria-label="公式サイト">' + guideList(s, resources) + '</div>',
   }] : [routes]
   if (walks.length) {
     const links = walks.map((other) => {
@@ -133,12 +131,16 @@ export function stationContent(net, s, current, visited, service) {
     '<div class="station-page" id="page-' + id + '"' +
     (tabs ? ' role="tabpanel" aria-labelledby="tab-' + id + '"' : '') +
     (i ? ' hidden' : '') + '>' + html + '</div>').join('')
-  const footer = current ? '<div class="visit-action"><button data-act="visit" data-id="' + h(s.id) +
+  const footer = current ? '<div class="visit-action">' +
+    (resources.length ? '<span>' + icon('globe') + '公式サイト・要通信</span>' : '') +
+    '<button data-act="visit" data-id="' + h(s.id) +
     '" aria-pressed="' + visited + '">' + visitLabel(visited) + '</button></div>' : ''
-  return tabs + '<div class="station-pages">' + panes + '</div>' + footer
+  return tabs + '<div class="station-pages">' + panes + footer + '</div>'
 }
 
 export function switchStationTab(sheet, id, focus = false) {
+  const pages = sheet.querySelector('.station-pages')
+  const changed = sheet.querySelector('[role=tab][aria-selected=true]')?.dataset.id !== id
   for (const tab of sheet.querySelectorAll('[role=tab]')) {
     const selected = tab.dataset.id === id
     tab.setAttribute('aria-selected', String(selected))
@@ -146,6 +148,7 @@ export function switchStationTab(sheet, id, focus = false) {
     sheet.querySelector('#' + tab.getAttribute('aria-controls')).hidden = !selected
     if (focus && selected) tab.focus({ preventScroll: true })
   }
+  if (changed) pages.scrollTop = 0
 }
 
 export const grabber = '<button class="grabber" data-act="resizeStation" aria-label="駅情報を広げる" aria-expanded="false"></button>'
@@ -164,12 +167,12 @@ export function bindStationSheet(sheet, dismiss) {
   const bar = sheet.querySelector('.bar')
   const pages = sheet.querySelector('.station-pages')
   const observer = new ResizeObserver(() => {
-    const active = pages.querySelector('.station-page:not([hidden])')
     bar.style.touchAction = bar.scrollHeight > bar.clientHeight + 1 ? 'pan-y' : ''
-    if (sheet.classList.contains('dragging') || !active) return
-    handle.hidden = active.scrollHeight <= active.clientHeight + 1 && !sheet.classList.contains('expanded')
+    if (sheet.classList.contains('dragging')) return
+    handle.hidden = pages.scrollHeight <= pages.clientHeight + 1 && !sheet.classList.contains('expanded')
   })
   observer.observe(bar)
+  observer.observe(pages)
   for (const page of pages.children) observer.observe(page)
   for (const el of [handle, bar]) {
     let drag
