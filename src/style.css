@@ -1244,6 +1244,45 @@ body.panel #update-notice { display: none }
 }
 #update-notice svg { flex: none; width: 18px; height: 18px }
 #update-notice svg:last-child { width: 13px }
+/* Match the search field's edges and leave the map controls accessible. */
+#install-notice {
+  position: fixed;
+  z-index: 1;
+  top: calc(var(--top) + 62px);
+  left: max(16px, env(safe-area-inset-left));
+  width: min(calc(100% - 90px), 362px);
+  max-height: calc(100dvh - var(--top) - var(--btm) - 148px);
+  overflow: auto;
+  border-radius: 22px;
+  background: var(--paper);
+  box-shadow: var(--shade);
+}
+body.panel #install-notice,
+#flag:not([hidden]) ~ #install-notice,
+#update-notice:not([hidden]) ~ #install-notice { display: none }
+#install-notice > div {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 14px 16px 12px;
+}
+#install-notice img { flex: none; border-radius: 23% }
+#install-notice b { font-weight: 640 }
+#install-message { margin: 2px 0 0; font-size: .84rem; line-height: 1.45 }
+#install-notice footer { display: flex; border-top: 1px solid var(--divider) }
+#install-notice button {
+  flex: 1;
+  min-height: 46px;
+  padding: 5px 0;
+  font-size: .95rem;
+  color: var(--blue);
+  outline-offset: -4px;
+}
+#install-now { border-left: 1px solid var(--divider); font-weight: 620 }
+#install-notice button:active { background: var(--selected) }
+@media (min-width: 741px) {
+  #install-notice { top: 86px; left: 24px; width: 332px }
+}
 #release:not(:empty) {
   background: var(--panel);
   padding: 14px 15px;

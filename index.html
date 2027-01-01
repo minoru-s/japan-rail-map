@@ -50,6 +50,19 @@
       <button data-act="updateDetails"><i data-i="download"></i><span role="status">更新があります</span><i data-i="chevron"></i></button>
       <button data-act="later">あとで</button>
     </aside>
+    <aside id="install-notice" aria-label="アプリのインストール" hidden>
+      <div>
+        <img src="./icon-192.png" alt="" width="42" height="42" />
+        <div>
+          <b>シンプル路線図</b>
+          <p id="install-message" aria-live="polite">アプリとして使えます</p>
+        </div>
+      </div>
+      <footer>
+        <button id="install-later">あとで</button>
+        <button id="install-now">インストール</button>
+      </footer>
+    </aside>
     <div id="toast" role="status" hidden></div>
     <div id="load">
       <img src="./icon-192.png" alt="" width="66" height="66" /><b>シンプル路線図</b>
