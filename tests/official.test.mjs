@@ -97,12 +97,27 @@ test('名古屋、東京、北陸、四国の駅番号を検索し、異なる�
   const tsurumai = res('名古屋市', '鶴舞線', '鶴舞')
   assert.ok(tsurumai.some((r) => decodeURI(r.url).endsWith('name=鶴舞')))
   assert.ok(tsurumai.some((r) => r.url.includes('jr-central.co.jp/')))
-  const tokyo = stationResources(station(net.lines.get('jr-jc'), '東京'))
-  assert.ok(tokyo.some((r) => r.url.endsWith('StationCd=1039')))
-  assert.ok(tokyo.some((r) => r.url.endsWith('list1039.html')))
   assert.ok(
     res('三岐鉄道', '三岐線', '大矢知').some((r) => !r.direct && r.label.includes('路線案内')),
   )
+})
+
+test('JR東日本は全駅で路線を一つの駅情報ページにまとめ、駅IDの先頭の0を除く', () => {
+  const urls = new Set()
+  for (const s of net.ranked) {
+    const east = s.lines.filter((l) => l.operator === '東日本旅客鉄道')
+    if (!east.length) continue
+    const links = stationResources(s).filter((r) => r.operator === 'JR東日本')
+    assert.equal(links.length, 1, s.name)
+    const [link] = links
+    assert.match(link.url, /^https:\/\/www\.jreast\.co\.jp\/estation\/station\/info\.aspx\?StationCd=[1-9]\d*$/, s.name)
+    assert.deepEqual(link.lineIds, east.map((l) => l.id), s.name)
+    assert.ok(!urls.has(link.url), s.name)
+    urls.add(link.url)
+  }
+  assert.ok(urls.size >= 1626)
+  const ochanomizu = station(net.lines.get('jr-jc'), '御茶ノ水')
+  assert.ok(stationResources(ochanomizu).some((r) => r.url.endsWith('StationCd=384')))
 })
 
 test('運行系統の統合・延伸後も旧区間の記録を維持し、途中の通過駅に誤った停車記号を置かない', () => {
