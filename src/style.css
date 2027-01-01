@@ -1010,31 +1010,6 @@ progress {
 .guide-routes + .guide-destination { max-width: 48%; text-align: right }
 .guide-destination svg { width: 15px; height: 15px; stroke-width: 2.2 }
 .guide-link:focus-visible { outline-offset: -3px; border-radius: 12px }
-/* When timetable and station details have different URLs, keep both
-   actions together above their shared list of routes. */
-.guide-actions {
-  display: flex;
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  background: var(--paper);
-  border-bottom: 1px solid var(--stroke);
-}
-.guide-actions .guide-link {
-  flex: 1;
-  min-width: 0;
-  justify-content: center;
-  padding-inline: 4px;
-  text-align: center;
-}
-.guide-actions .guide-link + .guide-link::before {
-  position: absolute;
-  content: '';
-  inset: 12px auto 12px 0;
-  width: 1px;
-  background: var(--divider);
-}
-.guide-actions + .guide-routes { padding: 10px var(--row-inset) }
 @media (hover: hover) {
   .guide-link:hover { background: var(--soft) }
   .visit-action button:hover { text-decoration: underline }
@@ -1244,6 +1219,13 @@ body.panel #update-notice { display: none }
 }
 #update-notice svg { flex: none; width: 18px; height: 18px }
 #update-notice svg:last-child { width: 13px }
+.install-steps {
+  margin: 4px 0 12px;
+  padding-left: 1.6em;
+  line-height: 1.55;
+}
+.install-steps li { padding: 5px 0 5px 3px }
+.install-steps li::marker { color: var(--blue); font-weight: 600 }
 /* Match the search field's edges and leave the map controls accessible. */
 #install-notice {
   position: fixed;

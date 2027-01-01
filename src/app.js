@@ -36,7 +36,7 @@ import {
 document.querySelectorAll('[data-i]').forEach((el) => (el.outerHTML = icon(el.dataset.i)))
 const $ = (q) => document.querySelector(q),
   sheet = $('#sheet')
-const showInstallWhenReady = installNotice($('#install-notice'))
+const installer = installNotice($('#install-notice'), showInstallSteps)
 function read(key, fallback) {
   try {
     return JSON.parse(localStorage.getItem('tn-' + key)) ?? fallback
@@ -243,7 +243,7 @@ const metersPerPixel = (lat, k) => (111319 * Math.cos((lat * Math.PI) / 180)) / 
 function emit(event, value) {
   if (event === 'ready') {
     $('#load').hidden = true
-    showInstallWhenReady()
+    installer.ready()
     return
   }
   if (event === 'draw') {
@@ -913,6 +913,11 @@ function log() {
   )
 }
 
+function showInstallSteps(steps) {
+  panel('installApp', 'アプリをインストール',
+    '<ol class="install-steps">' + steps.map((step) => '<li>' + h(step) + '</li>').join('') + '</ol>')
+  sheet.querySelector('[data-act="close"]').focus()
+}
 function menu() {
   panel(
     'menu',
@@ -922,6 +927,7 @@ function menu() {
       row('starred', '', 'お気に入り', 'エリア・駅・路線・地点', icon('star')) +
       row('stats', '', '乗りつぶし統計', '距離・訪問駅・事業者別の記録', icon('stats')) +
       row('log', '', '生涯の乗車記録', '', icon('time')) +
+      row('installApp', '', 'アプリをインストール', '', icon('addCircle')) +
       row('offline', '', 'オフライン地図', updates.available ? '更新があります' : '全国・地域別・過去年の保存と削除', icon('download')) +
       row('share', '', 'この場所を共有', '', icon('share')) +
       row('backup', '', '個人記録のバックアップ', '', icon('train')) +
@@ -930,6 +936,7 @@ function menu() {
     '',
     '日本全国の鉄道路線図',
   )
+  installer.bindMenu(sheet.querySelector('[data-act="installApp"]'))
 }
 function toggle(key, label) {
   return '<button class="row" role="switch" aria-checked="' + !!t[key] +
@@ -1197,6 +1204,7 @@ const handlers = {
   close,
   search,
   menu,
+  installApp: installer.request,
   layers,
   gps,
   about,

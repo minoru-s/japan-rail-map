@@ -53,43 +53,33 @@ function guideRoutes(lines, id) {
   }).join('')
 }
 
-function guideLink({ operator, url, label, direct }, routes = '') {
+function guideLink({ url, label, direct }, routes) {
   const warning = url.startsWith('http:') ? '（HTTP）' : ''
-  const detail = label === '駅情報・時刻表' ? '時刻表・駅情報' : label
-  const title = !direct ? '路線案内' : detail.endsWith('の駅情報') ? '駅情報' : detail
-  // Linked rows retain their route names and numbers in the accessible
-  // name. Standalone actions need the operator for context.
-  return '<a class="guide-link" href="' + h(url) + '" target="_blank" rel="noopener noreferrer"' +
-    (routes ? '>' + routes : ' aria-label="' + h(operator + ' ' + detail + warning) + '">') +
+  const title = !direct ? '路線案内' : label.endsWith('の駅情報') ? '駅情報' : label
+  return '<a class="guide-link" href="' + h(url) + '" target="_blank" rel="noopener noreferrer">' +
+    '<div class="guide-routes">' + routes + '</div>' +
     '<span class="guide-destination"><span>' + h(title + warning) + '</span>' + icon('external') + '</span></a>'
 }
 
 function guideList(station, resources) {
-  // Group by destination's routes. JR East shares numbers across two links,
-  // while Osaka Metro can have a separate station page for each line.
+  // Each row opens one destination. Some operators (e.g. Osaka Metro)
+  // publish a separate station page for each line.
   const companies = new Map()
   for (const resource of resources) {
     if (!/^https?:\/\//.test(resource.url)) continue
-    if (!companies.has(resource.operator)) companies.set(resource.operator, new Map())
-    const groups = companies.get(resource.operator)
-    const key = resource.lineIds.join(',')
-    if (!groups.has(key)) groups.set(key, [])
-    groups.get(key).push(resource)
+    const lines = station.lines.filter((l) => resource.lineIds.includes(l.id))
+    if (!companies.has(resource.operator)) companies.set(resource.operator, [])
+    companies.get(resource.operator).push({ resource, lines })
   }
-  return [...companies].map(([operator, groups]) => {
-    const entries = [...groups.values()].map((links) => ({
-      links, lines: station.lines.filter((l) => links[0].lineIds.includes(l.id)),
-    }))
+  return [...companies].map(([operator, entries]) => {
     const first = entries[0].lines
     const joint = first.some((l) => passengerOperator(l, station.id) !== operator)
     const inline = entries.length === 1 && first.length === 1 && routeName(first[0], station.id) === operator
     const heading = joint || inline ? '' : '<b>' + h(operator) + '</b>'
     return '<div class="guide-group" role="group" aria-label="' + h(operator) + '">' + heading +
-      '<div class="guide-rows">' + entries.map(({ links, lines }) => {
-        const routes = '<div class="guide-routes">' + guideRoutes(lines, station.id) + '</div>'
-        if (links.length === 1) return guideLink(links[0], routes)
-        return '<div class="guide-actions">' + links.map((l) => guideLink(l)).join('') + '</div>' + routes
-      }).join('') + '</div></div>'
+      '<div class="guide-rows">' + entries.map(({ resource, lines }) =>
+        guideLink(resource, guideRoutes(lines, station.id)),
+      ).join('') + '</div></div>'
   }).join('')
 }
 
