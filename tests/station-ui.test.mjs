@@ -4,11 +4,13 @@ import { readFileSync } from 'node:fs'
 import { gunzipSync } from 'node:zlib'
 import { esc, network } from '../src/model.js'
 import { stationResources } from '../src/official.js'
-import { stationContent } from '../src/station-ui.js'
+import { badge, stationContent } from '../src/station-ui.js'
 
 const catalog = JSON.parse(readFileSync('packs/catalog.json'))
 const net = network(JSON.parse(gunzipSync(readFileSync('packs/' + catalog.atlas.url))))
 const find = (name) => net.ranked.find((s) => s.name === name)
+const guidePage = (ui) => ui.split('id="page-guide"')[1].split('<div class="station-page"')[0]
+const guide = (name) => guidePage(stationContent(net, find(name), true, false))
 
 test('現行地図の全駅で路線・徒歩連絡・公式リンクを過不足なく表示する', () => {
   for (const s of net.ranked) {
@@ -17,27 +19,47 @@ test('現行地図の全駅で路線・徒歩連絡・公式リンクを過不�
     const walks = net.walks.filter((pair) => pair.includes(s.id))
     assert.equal(ui.match(/data-act="line"/g)?.length || 0, s.lines.length, s.name)
     assert.equal(ui.match(/data-act="station"/g)?.length || 0, walks.length, s.name)
-    assert.equal(ui.includes('id="tab-walk"'), !!walks.length, s.name)
-    assert.equal(ui.match(/<a class="row"/g)?.length || 0, guides.length, s.name)
-    assert.equal(ui.includes('時刻表・駅情報'), guides.some((g) => g.label.includes('時刻表')), s.name)
-    assert.ok(ui.includes('id="tab-routes"') && ui.includes('aria-selected="true"'), s.name)
-    for (const g of guides) assert.ok(ui.includes('href="' + esc(g.url) + '" target="_blank" rel="noopener noreferrer"'))
+    const tabs = [...ui.matchAll(/role="tab" id="tab-(\w+)"/g)].map((m) => m[1])
+    assert.deepEqual(tabs, walks.length ? ['guide', 'walk', 'routes'] : ['guide', 'routes'], s.name)
+    assert.match(ui, /id="tab-guide"[^>]+aria-selected="true" tabindex="0">時刻表・駅情報</, s.name)
+    assert.match(ui, /id="page-guide" role="tabpanel" aria-labelledby="tab-guide">/, s.name)
+    assert.match(ui, /id="page-routes"[^>]+ hidden>/, s.name)
+    const page = guidePage(ui)
+    assert.equal(page.match(/<a class="guide-link"/g)?.length || 0, guides.length, s.name)
+    assert.equal(page.match(/class="guide-route"/g)?.length || 0, s.lines.length, s.name)
+    for (const l of s.lines) assert.ok(page.includes(badge(l, s.id)), s.name + l.name)
+    for (const g of guides) assert.ok(page.includes('href="' + esc(g.url) + '" target="_blank" rel="noopener noreferrer"'))
     assert.ok(!ui.includes('d="undefined"'))
   }
 })
 test('同一事業者の時刻表と駅情報、複数の駅番号、徒歩での乗換先を区別する', () => {
-  const tokyo = stationContent(net, find('東京'), true, false)
-  assert.match(tokyo, /駅情報・構内図/)
-  assert.match(tokyo, /<small>時刻表<\/small>/)
-  const toride = stationContent(net, find('取手'), true, false)
-  assert.match(toride, />JJ10<\/em>/)
-  assert.match(toride, />JL32<\/em>/)
+  const tokyo = guide('東京')
+  assert.match(tokyo, />時刻表<.*>駅情報・構内図</)
+  assert.equal(tokyo.match(/<b>JR東日本<\/b>/g).length, 1)
+  const toride = guide('取手')
+  assert.match(toride, /--line:#00c18a">JJ10<\/em>/)
+  assert.match(toride, /--line:#a8a49e">JL32<\/em>/)
   const nagoya = stationContent(net, find('名古屋'), true, true)
   assert.match(nagoya, /徒歩乗換<span>2/)
   assert.match(nagoya, /近鉄名古屋/)
   assert.match(nagoya, /名鉄名古屋/)
   assert.match(nagoya, /aria-pressed="true"/)
-  assert.match(stationContent(net, find('岩瀬浜'), true, false), />路線案内<\/button>/)
+  assert.match(guide('岩瀬浜'), />路線案内</)
+  assert.doesNotMatch(guide('岩瀬浜'), /時刻表/)
+})
+test('案内先ごとに各社の路線色と番号を表示し、共用ページでも所属線を落とさない', () => {
+  const kita = guide('北千住')
+  assert.match(kita, /東京メトロ.*#c8bfb3">H22<.*日比谷線.*#0ab267">C18<.*千代田線/)
+  assert.match(kita, /JR東日本.*#00c18a">JJ05<.*東武鉄道.*#0072bc">TS09<.*つくばエクスプレス.*#003b83">TX05</)
+  assert.match(guide('武蔵小杉'), /東急.*>TY11<.*>MG11</)
+  assert.match(guide('津'), /badge solid" style="--line:#1b3db0">E39<.*名古屋線/)
+  const joint = guide('小竹向原')
+  assert.equal(joint.match(/<a /g).length, 1)
+  assert.match(joint, /<b>東京メトロ<\/b>.*>F06<.*>Y06<.*<b>西武<\/b>.*>SI37</)
+  const tennoji = guide('天王寺').split('</a>')
+  assert.match(tennoji[0], /m23\/index\.php.*>M23<.*御堂筋線/)
+  assert.match(tennoji[1], /t27\/index\.php.*>T27<.*谷町線/)
+  assert.doesNotMatch(tennoji[0], /T27/)
 })
 test('過去年の駅に現在の情報や登録ボタンを出さず、現行の列車から開いた場合は停車駅に戻れる', () => {
   const s = find('鶴舞')
