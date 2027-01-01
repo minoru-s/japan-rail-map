@@ -5,6 +5,13 @@ import { guides } from './official-data.js'
 // from a station name (or a recycled ID in an older map).
 export const guideDate = '2025-12-31'
 
+// The source lists JR East timetable URLs. The station page links to that
+// timetable and uses the same ID without padding (e.g. list0025 → StationCd=25).
+function stationPage(url) {
+  const jrEast = url.match(/^https:\/\/timetables\.jreast\.co\.jp\/timetable\/list(\d{4})\.html$/)
+  return jrEast ? 'https://www.jreast.co.jp/estation/station/info.aspx?StationCd=' + Number(jrEast[1]) : url
+}
+
 export function attachGuides(lines, stations) {
   for (const [id, original] of lines) {
     const g = guides[id]
@@ -34,7 +41,7 @@ export function attachGuides(lines, stations) {
       const page = station.kintetsuPage
       if (line.operator === '近畿日本鉄道' && page)
         line.links[sid] = 'https://www.kintetsu.co.jp/station/station_info/station' + page + '.html'
-      else if (g.links?.[sid] !== undefined) line.links[sid] = g.base + g.links[sid]
+      else if (g.links?.[sid] !== undefined) line.links[sid] = stationPage(g.base + g.links[sid])
     }
     lines.set(id, line)
   }
@@ -91,24 +98,11 @@ export function stationResources(station) {
   const result = []
   for (const [url, { brands, lines, lineIds }] of direct) {
     const item = { operator: [...brands].join('・'), url, direct: true, lines: [...lines], lineIds }
-    // The official JR East station index and timetable use the same station
-    // IDs. All 1,626 matched the operator's three regional maps on 2026-12-31.
-    const jrEast = item.url.match(
-      /^https:\/\/timetables\.jreast\.co\.jp\/timetable\/list(\d{4})\.html$/,
-    )
-    if (jrEast) {
-      result.push({ ...item, label: '時刻表' }, {
-        ...item,
-        url: 'https://www.jreast.co.jp/estation/station/info.aspx?StationCd=' + Number(jrEast[1]),
-        label: '駅情報・構内図',
-      })
-      continue
-    }
     if ([...direct.values()].some((x) =>
       x.brands !== brands && [...brands].some((b) => x.brands.has(b)),
     )) {
       item.label = item.lines.join('・') + 'の駅情報'
-    } else item.label = '駅情報・時刻表'
+    } else item.label = '時刻表・駅情報'
     result.push(item)
   }
   for (const [url, { brands, lines, lineIds }] of indexes) {

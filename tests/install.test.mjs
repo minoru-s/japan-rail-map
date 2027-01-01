@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { installNotice } from '../src/install.js'
 
 const safari = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.4 Mobile/15E148 Safari/604.1'
@@ -21,19 +22,21 @@ function browser({ saved = new Map(), standalone = false, embedded = false, secu
     setItem: (k, v) => saved.set(k, String(v)),
     removeItem: k => saved.delete(k),
   }
-  const later = element(), now = element(), message = element()
-  const parts = { '#install-later': later, '#install-now': now, '#install-message': message }
+  const later = element(), now = element(), steps = [], menu = element()
+  const parts = { '#install-later': later, '#install-now': now }
   const notice = Object.assign(element(), { hidden: true, querySelector: selector => parts[selector] })
-  const ready = installNotice(notice, win)
+  const { ready, bindMenu, request } = installNotice(notice, items => steps.push(items.join(' ')), win)
+  const openMenu = () => bindMenu(menu)
+  menu.addEventListener('click', request)
   let calls = 0
-  function offer() {
+  function offer(outcome = 'accepted') {
     const event = new Event('beforeinstallprompt', { cancelable: true })
-    event.userChoice = Promise.resolve({ outcome: 'accepted' })
+    event.userChoice = Promise.resolve({ outcome })
     event.prompt = () => { calls++; return event.userChoice }
     win.dispatchEvent(event)
     return event
   }
-  return { win, saved, notice, ready, offer, now, later, message, calls: () => calls }
+  return { win, saved, notice, ready, offer, now, later, steps, menu, openMenu, calls: () => calls }
 }
 
 test('地図の準備前に届いたインストール候補は準備後に表示する', () => {
@@ -64,8 +67,11 @@ test('ブラウザのメニューからインストールした場合も案内�
   app.ready()
   app.offer()
   assert.equal(app.notice.hidden, false)
+  app.openMenu()
+  assert.equal(app.menu.hidden, false)
   app.win.dispatchEvent(new Event('appinstalled'))
   assert.equal(app.notice.hidden, true)
+  assert.equal(app.menu.hidden, true)
   app.now.click()
   assert.equal(app.calls(), 0)
 })
@@ -104,11 +110,15 @@ test('6か月後に同日がなければ月末に丸め、再起動した場合�
 test('未対応のブラウザ、アプリ起動時、埋め込み画面、非セキュアな画面では案内しない', () => {
   const unsupported = browser({ ua: 'Mozilla/5.0 Firefox/135.0' })
   unsupported.ready()
+  unsupported.openMenu()
+  assert.equal(unsupported.menu.hidden, true)
   assert.equal(unsupported.notice.hidden, true)
   for (const config of [{ standalone: true }, { standalone: true, ua: safari }, { embedded: true }, { secure: false }]) {
     const app = browser(config)
     app.ready()
     app.offer()
+    app.openMenu()
+    assert.equal(app.menu.hidden, true)
     assert.equal(app.notice.hidden, true)
   }
 })
@@ -119,13 +129,15 @@ test('iPhoneのSafariでは共有メニューからホーム画面に追加す�
   app.ready()
   assert.equal(app.notice.hidden, false)
   app.now.click()
-  assert.equal(app.notice.hidden, false)
-  assert.match(app.message.textContent, /共有.*ホーム画面に追加/s)
-  assert.equal(app.calls(), 0)
-  app.later.click()
   assert.equal(app.notice.hidden, true)
+  assert.match(app.steps[0], /共有.*ホーム画面に追加/s)
+  assert.equal(app.calls(), 0)
   const reopened = browser({ ua: safari, saved: app.saved })
   reopened.ready()
+  reopened.openMenu()
+  assert.equal(reopened.menu.hidden, false)
+  reopened.menu.click()
+  assert.match(reopened.steps[0], /共有.*ホーム画面に追加/s)
   assert.equal(reopened.notice.hidden, true)
 })
 
@@ -136,9 +148,11 @@ test('Androidの初回表示はこのアプリのインストール確認を待�
     assert.equal(app.notice.hidden, true)
     await Promise.resolve()
     assert.equal(app.notice.hidden, installed)
+    app.openMenu()
+    assert.equal(app.menu.hidden, installed)
     if (!installed) {
       app.now.click()
-      assert.match(app.message.textContent, /Chrome.*インストール/)
+      assert.match(app.steps[0], /Chrome.*インストール/)
     }
   }
 })
@@ -177,4 +191,86 @@ test('サイトデータの保存が禁止されても画面内ではあとで�
   app.later.click()
   app.offer()
   assert.equal(app.notice.hidden, true)
+  app.openMenu()
+  assert.equal(app.menu.hidden, false)
+  app.menu.click()
+  assert.equal(app.calls(), 1)
+})
+
+test('あとでを押した直後もメニューから保留中のインストールを一度だけ実行できる', async () => {
+  const app = browser()
+  app.ready()
+  app.offer()
+  app.later.click()
+  app.openMenu()
+  assert.equal(app.notice.hidden, true)
+  assert.equal(app.menu.hidden, false)
+  app.menu.click()
+  app.menu.click()
+  assert.equal(app.calls(), 1)
+  await Promise.resolve()
+  assert.equal(app.menu.hidden, true)
+  app.openMenu()
+  assert.equal(app.menu.hidden, true)
+})
+
+test('再起動後の自動案内の停止中にもインストール状況を確認して表示を切り替える', async () => {
+  const saved = new Map([[key, String(Date.now() + 100000)]])
+  let installed = false
+  const nav = { getInstalledRelatedApps: async () => installed ? [{ platform: 'webapp' }] : [] }
+  const app = browser({ saved, nav })
+  app.ready()
+  app.openMenu()
+  await Promise.resolve()
+  assert.equal(app.menu.hidden, false)
+  assert.equal(app.notice.hidden, true)
+  app.offer()
+  assert.equal(app.notice.hidden, true)
+  installed = true
+  app.win.dispatchEvent(new Event('focus'))
+  await Promise.resolve()
+  assert.equal(app.menu.hidden, true)
+  app.menu.click()
+  assert.equal(app.calls(), 0)
+  const reopened = browser({ saved, nav })
+  reopened.ready()
+  reopened.openMenu()
+  await Promise.resolve()
+  assert.equal(reopened.menu.hidden, true)
+})
+
+test('標準の確認画面をキャンセルしても、新しい候補でメニューから再試行できる', async () => {
+  const app = browser()
+  app.ready()
+  app.openMenu()
+  app.offer('dismissed')
+  app.now.click()
+  await Promise.resolve()
+  assert.equal(app.menu.hidden, false)
+  app.offer()
+  assert.equal(app.notice.hidden, true)
+  app.menu.click()
+  await Promise.resolve()
+  assert.equal(app.calls(), 2)
+  assert.equal(app.menu.hidden, true)
+})
+
+test('PCでもメニューはインストール状態を反映し、GitHub Pagesの既存のアプリIDを使う', async () => {
+  const manifest = JSON.parse(readFileSync('manifest.webmanifest'))
+  const address = 'https://minoru-s.github.io/japan-rail-map/manifest.webmanifest'
+  const origin = new URL(manifest.start_url, address).origin
+  const [self] = manifest.related_applications
+  assert.equal(self.id, new URL(manifest.id, origin).href)
+  assert.equal(new URL(self.url, address).href, address)
+  for (const installed of [false, true]) {
+    const app = browser({
+      ua: 'Mozilla/5.0 (X11; Linux x86_64) Chrome/144.0.0.0 Safari/537.36',
+      nav: { getInstalledRelatedApps: async () => installed ? [self] : [] },
+    })
+    app.ready()
+    app.openMenu()
+    await Promise.resolve()
+    assert.equal(app.menu.hidden, installed)
+    assert.equal(app.notice.hidden, true)
+  }
 })

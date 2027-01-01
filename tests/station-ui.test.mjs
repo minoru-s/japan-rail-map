@@ -32,10 +32,7 @@ test('現行地図の全駅で路線・徒歩連絡・公式リンクを過不�
     assert.ok(!ui.includes('d="undefined"'))
   }
 })
-test('同一事業者の時刻表と駅情報、複数の駅番号、徒歩での乗換先を区別する', () => {
-  const tokyo = guide('東京')
-  assert.match(tokyo, />時刻表<.*>駅情報・構内図</)
-  assert.equal(tokyo.match(/<b>JR東日本<\/b>/g).length, 1)
+test('複数の駅番号、徒歩での乗換先、駅別リンクがない路線を区別する', () => {
   const toride = guide('取手')
   assert.match(toride, /--line:#00c18a">JJ10<\/em>/)
   assert.match(toride, /--line:#a8a49e">JL32<\/em>/)
@@ -65,11 +62,15 @@ test('案内先が一つの行は、駅番号と路線名を含む行全体を�
   assert.match(entries[2], />JR-R20<.*>JR-O01<.*>JR-Q20<.*>時刻表・駅情報</)
   for (const link of entries) assert.doesNotMatch(link.slice(2), /<a |<button/)
 })
-test('同じ路線に案内先が二つある場合は、個別のリンクと共用の路線一覧に分ける', () => {
-  const actions = guide('東京').split('<div class="guide-actions">')[1].split('</div>')[0]
-  assert.equal(actions.match(/class="guide-link"/g).length, 2)
-  assert.match(actions, /aria-label="JR東日本 時刻表".*<\/a><a .*aria-label="JR東日本 駅情報・構内図"/)
-  assert.doesNotMatch(actions, /class="guide-route"|class="badge /)
+test('東京駅のJR東日本も他社と同じく、駅番号と路線名を含む一つのリンクから駅情報を開く', () => {
+  const tokyo = guide('東京')
+  assert.equal(tokyo.match(/<b>JR東日本<\/b>/g).length, 1)
+  assert.doesNotMatch(tokyo, /timetables\.jreast|guide-actions|>駅情報・構内図<|>時刻表</)
+  const entries = [...tokyo.matchAll(/<a class="guide-link".*?<\/a>/g)].map(([link]) => link)
+  assert.equal(entries.length, 3)
+  for (const link of entries) assert.match(link, /class="guide-routes".*>時刻表・駅情報</)
+  const east = entries.find((link) => link.includes('www.jreast.co.jp/'))
+  assert.match(east, /StationCd=1039".*>JY01<.*山手線.*>JC01<.*中央線快速/)
 })
 test('過去年の駅に現在の情報や登録ボタンを出さず、現行の列車から開いた場合は停車駅に戻れる', () => {
   const s = find('鶴舞')
