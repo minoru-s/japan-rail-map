@@ -34,7 +34,7 @@ const stationRow = (action, id, symbol, label, detail) =>
   '<button class="row" data-act="' + action + '" data-id="' + h(id) + '">' +
   '<span class="route-symbol">' + symbol + '</span>' + listing(label, detail) + icon('chevron') + '</button>'
 
-function guideRoutes(lines, id, showBrand) {
+function guideRoutes(lines, id) {
   const brands = new Map()
   for (const line of lines) {
     const brand = passengerOperator(line, id)
@@ -43,7 +43,8 @@ function guideRoutes(lines, id, showBrand) {
   }
   return [...brands].map(([brand, served]) => {
     const inline = served.length === 1 && routeName(served[0], id) === brand
-    const heading = showBrand && !inline ? '<b>' + h(brand) + '</b>' : ''
+    // A single shared link can cover two brands (e.g. 小竹向原).
+    const heading = brands.size > 1 && !inline ? '<b>' + h(brand) + '</b>' : ''
     return heading + served.map((line) => {
       const name = h(routeName(line, id))
       return '<div class="guide-route"><span class="guide-symbol">' + badge(line, id) + '</span>' +
@@ -52,13 +53,15 @@ function guideRoutes(lines, id, showBrand) {
   }).join('')
 }
 
-function guideLink({ operator, url, label, direct }) {
+function guideLink({ operator, url, label, direct }, routes = '') {
   const warning = url.startsWith('http:') ? '（HTTP）' : ''
   const detail = label === '駅情報・時刻表' ? '時刻表・駅情報' : label
   const title = !direct ? '路線案内' : detail.endsWith('の駅情報') ? '駅情報' : detail
+  // Linked rows retain their route names and numbers in the accessible
+  // name. Standalone actions need the operator for context.
   return '<a class="guide-link" href="' + h(url) + '" target="_blank" rel="noopener noreferrer"' +
-    ' aria-label="' + h(operator + ' ' + detail + warning) + '">' +
-    '<span>' + h(title + warning) + '</span>' + icon('external') + '</a>'
+    (routes ? '>' + routes : ' aria-label="' + h(operator + ' ' + detail + warning) + '">') +
+    '<span class="guide-destination"><span>' + h(title + warning) + '</span>' + icon('external') + '</span></a>'
 }
 
 function guideList(station, resources) {
@@ -74,13 +77,19 @@ function guideList(station, resources) {
     groups.get(key).push(resource)
   }
   return [...companies].map(([operator, groups]) => {
-    const heading = groups.size > 1 ? '<b>' + h(operator) + '</b>' : ''
-    return '<div class="guide-group">' + heading + [...groups.values()].map((links) => {
-      const lines = station.lines.filter((l) => links[0].lineIds.includes(l.id))
-      return '<div class="guide-entry"><div class="guide-routes">' +
-        guideRoutes(lines, station.id, groups.size === 1) + '</div>' +
-        '<div class="guide-actions">' + links.map(guideLink).join('') + '</div></div>'
-    }).join('') + '</div>'
+    const entries = [...groups.values()].map((links) => ({
+      links, lines: station.lines.filter((l) => links[0].lineIds.includes(l.id)),
+    }))
+    const first = entries[0].lines
+    const joint = first.some((l) => passengerOperator(l, station.id) !== operator)
+    const inline = entries.length === 1 && first.length === 1 && routeName(first[0], station.id) === operator
+    const heading = joint || inline ? '' : '<b>' + h(operator) + '</b>'
+    return '<div class="guide-group" role="group" aria-label="' + h(operator) + '">' + heading +
+      '<div class="guide-rows">' + entries.map(({ links, lines }) => {
+        const routes = '<div class="guide-routes">' + guideRoutes(lines, station.id) + '</div>'
+        if (links.length === 1) return guideLink(links[0], routes)
+        return '<div class="guide-actions">' + links.map((l) => guideLink(l)).join('') + '</div>' + routes
+      }).join('') + '</div></div>'
   }).join('')
 }
 

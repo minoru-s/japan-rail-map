@@ -810,17 +810,17 @@ progress {
 
 /* A station keeps the map visible at the first stop, then opens further on demand. */
 #sheet.station {
-  --inset: 18px;
-  --action-width: min(8.6rem, 46%);
+  --inset: 14px;
+  --row-inset: 12px;
   --symbol-width: 3.5rem;
   --route-gap: 8px;
-  background: var(--paper);
+  background: var(--panel);
   border-radius: 30px;
   padding: 0;
   overflow: hidden;
 }
 #sheet.station .bar {
-  padding: 16px var(--inset) 8px;
+  padding: 16px var(--inset) 8px calc(var(--inset) + 5px);
 }
 .station .bar h2 {
   font-size: 1.5rem;
@@ -832,6 +832,7 @@ progress {
   color: var(--muted);
   letter-spacing: 0;
 }
+.station .bar button:not(.fav) { background: var(--paper) }
 .station .bar [data-act=close] { color: var(--secondary) }
 #sheet.station .body {
   display: flex;
@@ -840,35 +841,45 @@ progress {
   padding: 0;
 }
 .grabber { display: none }
+/* The visible segment is slimmer than its 44px touch area. */
 .station-tabs {
   display: flex;
   flex: none;
-  padding-inline: var(--inset);
-  border-bottom: 1px solid var(--stroke);
-  gap: 6px;
+  position: relative;
+  isolation: isolate;
+  margin: 2px var(--inset) 5px;
+  padding-inline: 3px;
+}
+.station-tabs::before,
+.station-tabs [aria-selected=true]::before {
+  position: absolute;
+  content: '';
+  inset: 4px 0;
+  border-radius: 24px;
+  background: var(--segment);
+  z-index: -1;
 }
 .station-tabs button {
   flex: 1 1 auto;
   position: relative;
+  isolation: isolate;
   min-width: 0;
   min-height: 44px;
-  padding: 4px 0;
-  color: var(--muted);
-  font-size: .9rem;
+  border-radius: 24px;
+  padding: 7px 2px;
+  color: var(--secondary);
+  font-size: .86rem;
   line-height: 1.3;
-  font-weight: 550;
+  font-weight: 500;
   gap: 4px;
   text-wrap: balance;
 }
 .station-tabs button span { font-size: .78rem; font-variant-numeric: tabular-nums }
-.station-tabs [aria-selected=true] { color: var(--blue); font-weight: 680 }
-.station-tabs [aria-selected=true]::after {
-  content: '';
-  position: absolute;
-  inset: auto 0 -1px;
-  height: 3px;
-  border-radius: 3px;
-  background: currentColor;
+.station-tabs [aria-selected=true] { color: var(--fg); font-weight: 620 }
+.station-tabs [aria-selected=true]::before {
+  inset-block: 7px;
+  background: var(--knob);
+  box-shadow: 0 1px 3px #0002, 0 0 0 .5px #00000008;
 }
 .station-pages {
   min-height: 0;
@@ -877,17 +888,20 @@ progress {
   scrollbar-width: thin;
 }
 .station-page { padding: 0 var(--inset) }
+.station-page:last-child { padding-bottom: var(--inset) }
 .station-page p {
   margin: 10px 5px 4px;
   font-size: .84rem;
 }
-.station-list {
-  overflow: hidden;
+.station-list, .guide-rows {
+  background: var(--paper);
+  border-radius: 17px;
+  overflow: clip;
 }
 .station-list .row {
   min-height: 64px;
   border: 0;
-  padding: 9px 0;
+  padding: 9px var(--row-inset);
   gap: var(--route-gap);
   position: relative;
   color: var(--fg);
@@ -895,11 +909,12 @@ progress {
   line-height: 1.35;
   overflow-wrap: anywhere;
 }
-.station-list .row + .row::before {
+.station-list .row + .row::before,
+.guide-rows > .guide-link + .guide-link::before {
   content: '';
   position: absolute;
   top: 0;
-  left: calc(var(--symbol-width) + var(--route-gap));
+  left: calc(var(--row-inset) + var(--symbol-width) + var(--route-gap));
   right: 0;
   height: 1px;
   background: var(--stroke);
@@ -932,29 +947,21 @@ progress {
 .rail-icon { background: var(--paper); box-shadow: inset 0 0 0 3px var(--line); border-radius: 11px }
 .rail-icon svg { color: var(--fg) }
 .guide-group {
-  padding-block: 9px;
   line-height: 1.35;
   overflow-wrap: anywhere;
 }
-.guide-group + .guide-group { border-top: 1px solid var(--stroke) }
+.guide-group + .guide-group { margin-top: 11px }
 .guide-group b {
   display: block;
-  font-size: .93rem;
-  font-weight: 670;
-  color: var(--fg);
+  color: var(--secondary);
+  font-size: .86rem;
+  font-weight: 600;
 }
-.guide-group > b { margin-bottom: 5px }
-.guide-entry {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) var(--action-width);
-  gap: 10px;
-  align-items: center;
-}
-.guide-entry + .guide-entry { margin-top: 6px }
-.guide-routes, .guide-symbol, .guide-actions {
+.guide-group > b { margin: 0 var(--row-inset) 4px }
+.guide-routes, .guide-symbol {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 6px;
+  gap: 5px;
 }
 .guide-routes > b:not(:first-child) { margin-top: 6px }
 .guide-route {
@@ -963,11 +970,12 @@ progress {
   gap: var(--route-gap);
   align-items: center;
   min-height: 26px;
-  color: var(--secondary);
-  font-size: .91rem;
+  color: var(--fg);
+  font-size: .95rem;
   font-weight: 500;
-  text-wrap: pretty;
+  text-wrap: balance;
 }
+.guide-route b { font: inherit; color: inherit }
 .guide-symbol { justify-items: center; gap: 3px }
 .guide-symbol .badge {
   min-width: 28px;
@@ -979,42 +987,65 @@ progress {
 }
 .guide-symbol .badge.circle { min-width: 30px; height: 30px; font-size: .68rem; padding-inline: 2px }
 .guide-symbol .badge.dot { min-width: 12px; min-height: 12px }
-.guide-entry:has(.guide-route:nth-of-type(4)) .guide-actions {
-  align-self: start;
-  position: sticky;
-  top: 8px;
-}
 .guide-link {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 15px;
+  display: flex;
+  position: relative;
   align-items: center;
-  min-height: 44px;
-  padding: 6px 10px;
-  gap: 4px;
-  border-radius: 13px;
-  background: var(--ice);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--blue) 17%, transparent);
-  text-align: center;
-  text-wrap: balance;
+  min-height: 46px;
+  padding: 8px var(--row-inset);
+  gap: 8px;
   text-decoration: none;
-  font-size: .84rem;
-  font-weight: 630;
   touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
 }
-.guide-link svg { width: 15px; height: 15px; stroke-width: 2.2 }
+.guide-link .guide-routes { flex: 1; min-width: 0 }
+.guide-destination {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: .9rem;
+  font-weight: 500;
+  text-wrap: balance;
+}
+.guide-routes + .guide-destination { max-width: 48%; text-align: right }
+.guide-destination svg { width: 15px; height: 15px; stroke-width: 2.2 }
+.guide-link:focus-visible { outline-offset: -3px; border-radius: 12px }
+/* When timetable and station details have different URLs, keep both
+   actions together above their shared list of routes. */
+.guide-actions {
+  display: flex;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--paper);
+  border-bottom: 1px solid var(--stroke);
+}
+.guide-actions .guide-link {
+  flex: 1;
+  min-width: 0;
+  justify-content: center;
+  padding-inline: 4px;
+  text-align: center;
+}
+.guide-actions .guide-link + .guide-link::before {
+  position: absolute;
+  content: '';
+  inset: 12px auto 12px 0;
+  width: 1px;
+  background: var(--divider);
+}
+.guide-actions + .guide-routes { padding: 10px var(--row-inset) }
 @media (hover: hover) {
-  .guide-link:hover { box-shadow: inset 0 0 0 1px var(--blue) }
-  .visit-action button:hover { background: var(--soft) }
+  .guide-link:hover { background: var(--soft) }
+  .visit-action button:hover { text-decoration: underline }
 }
-.guide-link:active { background: var(--blue); color: var(--paper) }
+.guide-link:active { background: var(--segment) }
 .visit-action {
   display: flex;
   align-items: center;
   justify-content: flex-end;
   gap: 6px;
-  flex-shrink: 0;
-  padding: 8px var(--inset) 10px;
-  border-top: 1px solid var(--stroke);
+  padding: 4px calc(var(--inset) + 6px) 6px;
 }
 .visit-action span {
   display: flex;
@@ -1028,16 +1059,14 @@ progress {
 #page-guide[hidden] ~ .visit-action span { display: none }
 .visit-action button {
   min-height: 44px;
-  width: var(--action-width);
+  gap: 5px;
   padding: 6px;
-  border: 1px solid var(--divider);
-  border-radius: 24px;
-  font-size: .86rem;
-  font-weight: 580;
-  color: var(--secondary);
+  font-size: .9rem;
+  font-weight: 500;
+  color: var(--blue);
 }
 .visit-action button svg { width: 18px; height: 18px }
-.visit-action [aria-pressed=true] { color: var(--green); background: var(--mint); border-color: transparent }
+.visit-action [aria-pressed=true] { color: var(--green) }
 .service-return {
   min-height: 46px;
   width: 100%;
@@ -1103,13 +1132,13 @@ progress {
   }
 }
 @media (max-width: 359px) {
-  #sheet.station { --inset: 13px; --action-width: 7.6rem; --symbol-width: 3.25rem; --route-gap: 5px }
+  #sheet.station { --inset: 10px; --row-inset: 8px; --symbol-width: 3.25rem; --route-gap: 5px }
   #sheet.station .bar { gap: 5px }
   .station .bar h2 { font-size: 1.4rem }
   .station-tabs button { font-size: .81rem; gap: 3px }
-  .guide-entry { gap: 5px }
+  .guide-link { gap: 5px }
   .guide-route { font-size: .85rem }
-  .guide-link { padding-inline: 5px; font-size: .8rem }
+  .guide-destination { font-size: .82rem; gap: 3px }
   .visit-action button { padding-inline: 3px; font-size: .78rem; gap: 4px }
   .visit-action span { font-size: .72rem }
   #search { gap: 7px; padding: 0 12px }
@@ -1131,7 +1160,7 @@ progress {
   #sheet.station .bar { padding-block: 15px 3px }
   .station .bar h2 { font-size: 1.15rem }
   .visit-action { padding-block: 4px }
-  .guide-group { padding-block: 7px }
+  .guide-group + .guide-group { margin-top: 8px }
 }
 @media (max-height: 520px) {
   #sheet, #sheet.peek, #sheet.station { max-height: calc(100dvh - 16px) }

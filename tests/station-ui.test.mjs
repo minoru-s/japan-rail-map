@@ -57,21 +57,19 @@ test('案内先ごとに各社の路線色と番号を表示し、共用ペー�
   assert.equal(joint.match(/<a /g).length, 1)
   assert.match(joint, /<b>東京メトロ<\/b>.*>F06<.*>Y06<.*<b>西武<\/b>.*>SI37</)
 })
-test('路線名と駅番号は案内欄にまとめ、外部サイトを開くボタンはリンク先ごとに分ける', () => {
-  const entries = guide('天王寺').split('<div class="guide-entry">').slice(1)
+test('案内先が一つの行は、駅番号と路線名を含む行全体を押せる', () => {
+  const entries = [...guide('天王寺').matchAll(/<a class="guide-link".*?<\/a>/g)].map(([link]) => link)
   assert.equal(entries.length, 3)
-  assert.match(entries[0], />M23<.*御堂筋線.*m23\/index\.php.*aria-label="Osaka Metro 御堂筋線の駅情報"/)
-  assert.match(entries[1], />T27<.*谷町線.*t27\/index\.php.*aria-label="Osaka Metro 谷町線の駅情報"/)
-  assert.match(entries[2], />JR-R20<.*>JR-O01<.*>JR-Q20<.*aria-label="JR西日本 時刻表・駅情報"/)
-  for (const entry of entries) {
-    const [routes, actions] = entry.split('<div class="guide-actions">')
-    assert.doesNotMatch(routes, /<a /)
-    assert.equal(actions.match(/<a /g).length, 1)
-    assert.doesNotMatch(actions, /class="guide-route"|class="badge /)
-  }
-  const jrEast = guide('東京').split('<div class="guide-entry">').find((entry) => entry.includes('<b>JR東日本</b>'))
-  assert.equal(jrEast.match(/class="guide-actions"/g).length, 1)
-  assert.equal(jrEast.match(/class="guide-link"/g).length, 2)
+  assert.match(entries[0], /m23\/index\.php.*>M23<.*御堂筋線.*>駅情報</)
+  assert.match(entries[1], /t27\/index\.php.*>T27<.*谷町線.*>駅情報</)
+  assert.match(entries[2], />JR-R20<.*>JR-O01<.*>JR-Q20<.*>時刻表・駅情報</)
+  for (const link of entries) assert.doesNotMatch(link.slice(2), /<a |<button/)
+})
+test('同じ路線に案内先が二つある場合は、個別のリンクと共用の路線一覧に分ける', () => {
+  const actions = guide('東京').split('<div class="guide-actions">')[1].split('</div>')[0]
+  assert.equal(actions.match(/class="guide-link"/g).length, 2)
+  assert.match(actions, /aria-label="JR東日本 時刻表".*<\/a><a .*aria-label="JR東日本 駅情報・構内図"/)
+  assert.doesNotMatch(actions, /class="guide-route"|class="badge /)
 })
 test('過去年の駅に現在の情報や登録ボタンを出さず、現行の列車から開いた場合は停車駅に戻れる', () => {
   const s = find('鶴舞')
