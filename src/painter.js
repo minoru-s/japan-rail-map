@@ -345,6 +345,28 @@ function stationLinks(points) {
   return links
 }
 
+// Dense hubs can block all eight standard positions with their own platforms.
+// Slide the name along each side of the local platform cluster. Keep it close
+// to the anchor, even when another platform is a whole screen away.
+function hubOffsets(points, x, y, tw, th, gap) {
+  let left = 0, right = 0, top = 0, bottom = 0
+  for (const [u, v] of points) {
+    if (Math.abs(u - x) > 24 || Math.abs(v - y) > 24) continue
+    left = Math.min(left, u - x)
+    right = Math.max(right, u - x)
+    top = Math.min(top, v - y)
+    bottom = Math.max(bottom, v - y)
+  }
+  const offsets = []
+  for (const d of [gap, gap + 6, gap + 12]) {
+    for (const shift of [0, -0.25, 0.25, -0.5, 0.5]) {
+      const u = tw * (shift - 0.5), v = th * (shift - 0.5)
+      offsets.push([right + d, v], [left - d - tw, v], [u, top - d - th], [u, bottom + d])
+    }
+  }
+  return offsets
+}
+
 function drawStops(c, points, radius, outline, fill, stroke, mark) {
   if (mark) {
     c.fillStyle = '#3478ff35'
@@ -623,7 +645,7 @@ export class MapPainter {
     if (this.stationLayout?.key !== layoutKey) {
       this.stationLayout = {
         key: layoutKey,
-        centers: new Set(),
+        centers: new Map(),
         occupied: new Set(),
         entries: new Map(),
       }
@@ -635,12 +657,12 @@ export class MapPainter {
     const cell = (u, v) => u * 67108864 + v
     const cellAt = (x, y) => cell(Math.floor((x - x0) / 6), Math.floor((y - y0) / 6))
     const transient = new Set()
-    const reserve = (x, y, X, Y, station = false, priority = false) => {
+    const reserve = (x, y, X, Y, station = false, minRank = 0) => {
       const keys = []
       for (let u = Math.floor((x - x0) / 6); u <= Math.floor((X - x0) / 6); u++)
         for (let v = Math.floor((y - y0) / 6); v <= Math.floor((Y - y0) / 6); v++) {
           const f = cell(u, v)
-          if (occupied.has(f) || (!station && transient.has(f)) || (!priority && centers.has(f)))
+          if (occupied.has(f) || (!station && transient.has(f)) || centers.get(f) >= minRank)
             return false
           keys.push(f)
         }
@@ -752,7 +774,8 @@ export class MapPainter {
         paired.set(main, other)
       }
     }
-    // Reserve station centers first so that a later marker cannot cover an earlier name.
+    // Keep the strongest marker in each cell. Selected stops and major hubs
+    // cannot be displaced by less important names, even between zoom levels.
     const candidates = []
     for (const s of list) {
       if (!lead && s !== t.focus && z < s.markerZoom) continue
@@ -775,7 +798,13 @@ export class MapPainter {
         s.id !== lead.stations.at(-1)
       )
         continue
-      if (z > 8) for (const [x, y] of points) centers.add(cellAt(x, y))
+      if (z > 8) {
+        const rank = active || s.weight > 10 ? Infinity : s.rank
+        for (const [x, y] of points) {
+          const key = cellAt(x, y)
+          centers.set(key, Math.max(rank, centers.get(key) || 0))
+        }
+      }
       candidates.push({ points, s, active, anchor: 0 })
       // At street scale the primary name can be a whole screen away.
       // Repeat it on distant platforms using map distances, never viewport edges.
@@ -789,6 +818,9 @@ export class MapPainter {
         }
       }
     }
+    // The selected station must be able to claim a slot before other
+    // stations, including when it belongs to a highlighted service.
+    if (t.focus) candidates.sort((a, b) => (b.s === t.focus) - (a.s === t.focus))
     for (const { points, s, active, anchor } of candidates) {
       const [x, y] = points[anchor]
       const labelKey = anchor ? s.id + '/' + anchor : s
@@ -800,7 +832,7 @@ export class MapPainter {
       const partial = service?.some.has(s.id)
       const entry = entries.get(labelKey)
       if (entry === false) continue
-      if (!entry && !major && !active && z <= 10.9 && occupied.has(cellAt(x, y))) {
+      if (!entry && !major && !active && occupied.has(cellAt(x, y)) && (anchor || points.length === 1)) {
         entries.set(labelKey, false)
         continue
       }
@@ -810,16 +842,21 @@ export class MapPainter {
         (points.length > 1 ||
           (x >= -pad - 34 && x <= w + pad + 34 && y >= -pad - 34 && y <= h + pad + 34))
       ) {
+        const visiblePoints = major || active || points.length === 1
+          ? points
+          : points.filter(([u, v]) => !occupied.has(cellAt(u, v)))
+        if (!visiblePoints.length) continue
         drawStops(
           c,
-          points,
+          visiblePoints,
           radius,
           mark ? '#165ae7' : faded ? color.muted : color.ink,
           partial ? '#ffb441' : visit && !service ? '#ffd152' : color.halo,
           hot ? 1.6 : 1.05,
           mark,
         )
-        for (const [u, v] of points) stops.push([u, v, s])
+        for (const [u, v] of visiblePoints) stops.push([u, v, s])
+        if (visiblePoints[0] !== points[0]) continue
       }
       if (sharedNames.has(s) || (faded && z < 12.5)) continue
       if (!active && z < s.labelZoom) continue
@@ -884,21 +921,21 @@ export class MapPainter {
           }
         }
         placement = { offset: null }
-        for (const [u, v] of options) {
-          if (
-            reserve(
-              x + u,
-              y + v,
-              x + u + tw,
-              y + v + th,
-              true,
-              z <= 10.9 && (major || mark) && !faded,
-            )
-          ) {
-            placement = { offset: [u, v], tw, th }
-            break
+        const important = (major || mark) && !faded
+        const fit = ([u, v], minRank) =>
+          reserve(x + u, y + v, x + u + tw, y + v + th, true, minRank)
+        let offset = options.find((p) => fit(p, 0))
+        if (!offset && z > 8 && !faded && (important || s.rank >= 5)) {
+          const extra = hubOffsets(points, x, y, tw, th, gap)
+          // Try open space first. Only then let a hub name take the place
+          // of a minor dot. Never overwrite another station name.
+          offset = extra.find((p) => fit(p, 0))
+          for (const limit of [2, 5, 11]) {
+            if (offset || (!important && limit > s.rank)) break
+            offset = options.find((p) => fit(p, limit)) || extra.find((p) => fit(p, limit))
           }
         }
+        if (offset) placement = { offset, tw, th }
         // Keep negative decisions too. A missing neighbor must never make a
         // label jump to another side of a station on a later redraw.
         entries.set(labelKey, placement)
