@@ -928,7 +928,6 @@ progress {
 .station-list .badge.circle { min-width: 38px; height: 38px; border-radius: 50%; font-size: .75rem }
 .station-list .badge + .badge { margin-left: 1px }
 .station-list .row > svg:last-child { color: var(--muted); width: 16px; stroke-width: 2.4 }
-.station-list a.row > svg:last-child { color: var(--blue); width: 18px; stroke-width: 2 }
 .link-symbol, .rail-icon {
   width: 40px;
   height: 40px;
@@ -949,6 +948,84 @@ progress {
 }
 #official-links small { display: inline-flex; align-items: center; gap: 4px; font-size: .81rem }
 #official-links svg { width: 15px; height: 15px }
+.guide-group {
+  position: relative;
+  padding: 1px 13px 8px;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.guide-group + .guide-group { border-top: 1px solid var(--stroke) }
+.guide-head, .guide-brand, .guide-actions, .guide-routes {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.guide-head {
+  justify-content: space-between;
+  gap: 0 8px;
+}
+.guide-brand { gap: 6px }
+.guide-brand .guide-routes { order: -1 }
+.guide-single .guide-link { min-height: 38px }
+.guide-single:has(.guide-brand .guide-routes) { padding-block: 9px }
+.guide-head b, .guide-split b {
+  font-size: 1rem;
+  font-weight: 650;
+  padding-block: 9px;
+}
+.guide-actions { gap: 0 14px }
+.guide-link {
+  display: flex;
+  min-height: 44px;
+  align-items: center;
+  gap: 8px;
+  justify-content: space-between;
+  text-decoration: none;
+  touch-action: manipulation;
+  border-radius: 9px;
+}
+.guide-destination {
+  display: inline-flex;
+  gap: 3px;
+  align-items: center;
+  font-size: .855rem;
+  font-weight: 600;
+}
+.guide-destination svg { width: 15px; height: 15px; stroke-width: 2.2 }
+/* Expand a single destination to the whole company row. Separate links
+   keep independent, non-overlapping touch targets. */
+.guide-single .guide-link::after { content: ''; position: absolute; inset: 0 }
+.guide-link:active, .guide-single:active { background: var(--ice) }
+@media (hover: hover) {
+  .guide-link:hover .guide-destination { text-decoration: underline }
+  .guide-single:hover { background: var(--selected) }
+}
+.guide-routes { gap: 7px 13px }
+.guide-route {
+  display: inline-flex;
+  gap: 5px;
+  align-items: center;
+  min-width: 0;
+  color: var(--secondary);
+  font-size: .84rem;
+  font-weight: 540;
+}
+.guide-route > span { text-wrap: pretty }
+.guide-route .badge {
+  min-width: 31px;
+  min-height: 29px;
+  border-radius: 7px;
+  padding: 5px;
+  font-size: .74rem;
+  white-space: nowrap;
+  box-shadow: inset 0 0 0 2.5px var(--line);
+}
+.guide-route .badge.circle { min-width: 31px; height: 31px; font-size: .71rem }
+.guide-route .badge.dot { min-height: 12px; min-width: 12px; border-radius: 50% }
+.guide-split { padding-bottom: 5px }
+.guide-split b { display: block; padding-bottom: 2px }
+.guide-split .guide-destination { flex-shrink: 0; max-width: 50% }
+.guide-split .guide-link + .guide-link { border-top: 1px solid var(--stroke) }
 .visit-action {
   padding: 11px var(--inset) var(--inset);
   flex-shrink: 0;
@@ -972,11 +1049,11 @@ progress {
     width: calc(100% - 16px);
     bottom: var(--edge);
     /* Reserve a strip above the centered station, including devices with a home indicator. */
-    --half: max(260px, min(44dvh, 50dvh - var(--edge) - 25px));
+    --half: max(270px, min(46dvh, 50dvh - var(--edge) - 17px));
     max-height: min(var(--expanded), var(--half));
   }
   #sheet.station .bar {
-    padding-top: 21px;
+    padding-block: 21px 10px;
     touch-action: none;
     max-height: 32dvh;
     overflow: auto;
@@ -985,6 +1062,9 @@ progress {
   .station .bar small { overflow-wrap: anywhere; line-height: 1.3 }
   #sheet.station.long-title:not(.expanded) .bar h2 { line-height: 1.25 }
   .station .station-pages { min-height: 70px }
+  .station-tabs { margin-bottom: 7px }
+  #official-links { margin-block: 0 4px }
+  .visit-action { padding-block: 7px 9px }
   #sheet.station .body { overflow-y: auto; overscroll-behavior: contain }
   .station-page { border-radius: 18px; padding: 0; scrollbar-width: thin }
   .station-pages { margin-inline: var(--inset) }
@@ -992,7 +1072,7 @@ progress {
   #sheet.station.long-title .bar small { font-size: .8rem }
   #sheet.station.long-title { --half: max(328px, 44dvh) }
   @media (min-height: 640px) {
-    #sheet.station:not(.long-title) { --half: max(298px, min(44dvh, 50dvh - var(--edge) - 25px)) }
+    #sheet.station:not(.long-title) { --half: max(298px, min(46dvh, 50dvh - var(--edge) - 17px)) }
   }
   .grabber {
     width: 74px;
@@ -1029,6 +1109,11 @@ progress {
   .station-tabs button { font-size: .82rem; gap: 3px; padding-inline: 3px }
   .station-list .row { padding-inline: 10px; gap: 9px }
   .station-list .row + .row::before { left: 59px }
+  .guide-group { padding-inline: 10px }
+  .guide-head { column-gap: 4px }
+  .guide-head b, .guide-split b { font-size: .93rem }
+  .guide-actions { column-gap: 10px }
+  .guide-destination { font-size: .81rem }
   #search { gap: 7px; padding: 0 12px }
   #search span { font-size: .92rem }
   #sheet.search .bar { padding-inline: 12px }
@@ -1040,13 +1125,20 @@ progress {
   #sheet.station .bar { padding-block: 18px 8px }
   .station .bar h2 { font-size: 1.33rem }
   .station .bar small { font-size: .82rem; margin-top: 2px }
-  .station-tabs { margin-bottom: 7px }
   .station-list .row { min-height: 54px; padding-block: 6px }
   .station-list .row b { font-size: .98rem }
   .station-list .row small { font-size: .815rem; margin-top: 1px }
-  .visit-action { padding-block: 7px 9px }
   .visit-action button { min-height: 44px }
-  #official-links { margin-block: 0 4px }
+}
+@media (max-width: 740px) and (min-height: 521px) and (max-height: 639px) {
+  #sheet.station .bar { padding-block: 15px 3px }
+  .station .bar h2 { font-size: 1.15rem }
+  .station-tabs { margin-bottom: 4px }
+  .visit-action { padding-block: 4px }
+  .guide-single .guide-link { min-height: 33px }
+  .guide-head b { padding-block: 6px }
+  .guide-group { padding-bottom: 4px }
+  #official-links { margin-bottom: 1px }
 }
 @media (max-height: 520px) {
   #sheet, #sheet.peek, #sheet.station { max-height: calc(100dvh - 16px) }

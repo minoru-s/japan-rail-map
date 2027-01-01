@@ -58,53 +58,64 @@ export function attachGuides(lines, stations) {
 export function stationResources(station) {
   const direct = new Map(),
     indexes = new Map(),
-    found = new Set()
+    stationPages = new Map()
   const brandKey = (l) => l.operator + '/' + passengerOperator(l, station.id)
   // Joint stations sometimes use a single page for two companies. Keep
   // both names. Conversely, a municipal tram can have its own guide even
   // when a sister service has a station-specific page.
   function collect(group, url, line) {
-    const item = group.get(url) || { brands: new Set(), lines: new Set() }
+    const item = group.get(url) || { brands: new Set(), lines: new Set(), lineIds: [] }
     item.brands.add(passengerOperator(line, station.id))
     item.lines.add(routeName(line, station.id))
+    item.lineIds.push(line.id)
     group.set(url, item)
   }
   for (const l of station.lines) {
     const url = l.links?.[station.id]
     if (!url) continue
-    collect(direct, url, l)
-    found.add(brandKey(l))
+    const key = brandKey(l)
+    // Only inherit a page when there is a single unambiguous destination.
+    if (!stationPages.has(key)) stationPages.set(key, url)
+    else if (stationPages.get(key) !== url) stationPages.set(key, null)
+  }
+  for (const l of station.lines) {
+    // Some lines share their operator's station page without their own URL
+    // (e.g. 東急目黒線 at 武蔵小杉). Keep their badges on the common page.
+    const url = l.links?.[station.id] || stationPages.get(brandKey(l))
+    if (url) collect(direct, url, l)
+    else {
+      const guide = l.stationServices?.[station.id]?.guide || l.guide
+      if (guide) collect(indexes, guide, l)
+    }
   }
   const result = []
-  for (const [url, { brands, lines }] of direct) {
-    const item = { operator: [...brands].join('・'), url, direct: true, lines: [...lines] }
+  for (const [url, { brands, lines, lineIds }] of direct) {
+    const item = { operator: [...brands].join('・'), url, direct: true, lines: [...lines], lineIds }
     // The official JR East station index and timetable use the same station
     // IDs. All 1,626 matched the operator's three regional maps on 2026-12-31.
     const jrEast = item.url.match(
       /^https:\/\/timetables\.jreast\.co\.jp\/timetable\/list(\d{4})\.html$/,
     )
     if (jrEast) {
-      result.push({
+      result.push({ ...item, label: '時刻表' }, {
         ...item,
         url: 'https://www.jreast.co.jp/estation/station/info.aspx?StationCd=' + Number(jrEast[1]),
         label: '駅情報・構内図',
       })
-      item.label = '時刻表'
-    } else if ([...direct.values()].some((x) =>
+      continue
+    }
+    if ([...direct.values()].some((x) =>
       x.brands !== brands && [...brands].some((b) => x.brands.has(b)),
     )) {
       item.label = item.lines.join('・') + 'の駅情報'
     } else item.label = '駅情報・時刻表'
     result.push(item)
   }
-  for (const l of station.lines) {
-    const guide = l.stationServices?.[station.id]?.guide || l.guide
-    if (guide && !found.has(brandKey(l)) && !direct.has(guide)) collect(indexes, guide, l)
-  }
-  for (const [url, { brands, lines }] of indexes) {
+  for (const [url, { brands, lines, lineIds }] of indexes) {
+    if (direct.has(url)) continue
     const operator = [...brands].join('・')
     const name = [...lines].join('・')
-    result.push({ operator, label: name === operator ? '路線案内' : name + 'の路線案内', url, direct: false })
+    result.push({ operator, label: name === operator ? '路線案内' : name + 'の路線案内', url, direct: false, lineIds })
   }
   return result
 }
