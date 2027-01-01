@@ -341,18 +341,34 @@ export class RailMap {
       y = this.h / 2 + (c * dy - s * dx) / scale ** 2
     }
     if (!this.state.edit) {
-      for (const [x1, y1, x2, y2, s] of this.labels)
-        if (x > x1 && x < x2 && y > y1 && y < y2) return this.notify(s.edges ? 'line' : 'station', s)
-      let best = null,
-        r = tolerance
-      for (const [px, py, s] of this.stops) {
-        const d = Math.hypot(x - px, y - py)
-        if (d < r) {
-          best = s
-          r = d
+      // Compare only painted targets, in screen pixels even mid-pinch.
+      // The nearest station wins overlapping margins, regardless of draw order.
+      let station, lineLabel, nearest = Infinity
+      for (const [x1, y1, x2, y2, target] of this.labels) {
+        const dx = Math.max(x1 - x, 0, x - x2)
+        const dy = Math.max(y1 - y, 0, y - y2)
+        if (target.edges) {
+          if (!dx && !dy) lineLabel ??= target
+          continue
+        }
+        const d = Math.hypot(dx, dy) * scale
+        if (d === 0) return this.notify('station', target)
+        if (d <= 10 && d < nearest) {
+          station = target
+          nearest = d
         }
       }
-      if (best) return this.notify('station', best)
+      for (const [px, py, s] of this.stops) {
+        const d = Math.hypot(x - px, y - py) * scale
+        // Compare with the edge of a typical 4px station dot, not its center.
+        if (d <= 20 && d - 4 < nearest) {
+          station = s
+          nearest = d - 4
+        }
+      }
+      // Keep a direct tap on a route name or badge more specific than a near miss.
+      if (lineLabel && nearest > 0) return this.notify('line', lineLabel)
+      if (station) return this.notify('station', station)
     }
     const hits = new Map()
     const p = this.paths
