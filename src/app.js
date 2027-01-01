@@ -1,4 +1,5 @@
 import { updateManager } from './updates.js'
+import { installNotice } from './install.js'
 import {
   passengerOperator, operatorDetail, operatorLabels, routeName, lineSubtitle, hasSkytreeSection,
 } from './passenger-names.js'
@@ -35,6 +36,7 @@ import {
 document.querySelectorAll('[data-i]').forEach((el) => (el.outerHTML = icon(el.dataset.i)))
 const $ = (q) => document.querySelector(q),
   sheet = $('#sheet')
+const showInstallWhenReady = installNotice($('#install-notice'))
 function read(key, fallback) {
   try {
     return JSON.parse(localStorage.getItem('tn-' + key)) ?? fallback
@@ -112,6 +114,7 @@ function theme() {
   $('meta[name=theme-color]').content = t.dark ? '#162334' : '#f8faf8'
   $('link[rel=icon]').href = t.dark ? './favicon-dark.png' : './favicon.png'
   $('#load img').src = appIcon()
+  $('#install-notice img').src = appIcon()
 }
 theme()
 function toast(s) {
@@ -240,6 +243,7 @@ const metersPerPixel = (lat, k) => (111319 * Math.cos((lat * Math.PI) / 180)) / 
 function emit(event, value) {
   if (event === 'ready') {
     $('#load').hidden = true
+    showInstallWhenReady()
     return
   }
   if (event === 'draw') {
@@ -972,7 +976,7 @@ function timePanel() {
       btn('applyYear', '表示する', 'primary') +
       '</div>' +
       para(
-        '現行版の基準日は2025年12月31日です。旧年版は地下鉄など一部を除き、国交省の原典路線名で表示します。破線は旧線形と現行線形の差で、移設・資料の精度差も含みます。廃止認定や当時の運行を示すものではありません。',
+        '現行版の線路や駅の位置は2025年12月31日時点です。路線名や停車駅の案内には、それ以降の資料も使っています。旧年版は地下鉄など一部を除き、国交省の原典路線名で表示します。破線は旧線形と現行線形の差で、移設・資料の精度差も含みます。廃止認定や当時の運行を示すものではありません。',
       ) +
       para(
         '初回は選択した年のデータを取得します（約' +
@@ -1092,7 +1096,7 @@ function about() {
     'about',
     'シンプル路線図　β',
     para(
-      '基準日 ' +
+      '線路・駅の位置の基準日 ' +
         net.date +
         ' ／ ' +
         net.lines.size.toLocaleString() +
@@ -1101,7 +1105,7 @@ function about() {
         ' 駅グループ',
     ) +
       para(
-        '一部の路線は各社の旅客案内に合わせて路線名や運行区間を調整しています。駅の順序・色・乗換・県名には推定を含みます。運休、直通、列車の停車駅や訪問先は各社の公式案内でご確認ください。',
+        '路線名や運行区間は各社の旅客案内に合わせて一部調整しています。駅番号や停車駅などの案内には基準日より後の資料も使っています。駅の順序・色・乗換・県名には推定を含みます。運休、直通、列車の停車駅や訪問先は各社の公式案内でご確認ください。',
       ) +
       para(
         '白い帯は同じ駅の各路線の停車位置を、点線は別の駅への徒歩乗換を結びます。どちらも実際の歩行経路とは異なります。',
