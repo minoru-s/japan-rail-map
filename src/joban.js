@@ -50,7 +50,11 @@ export function splitJoban(lines, edges, current) {
   const last = track.at(-1)
   const intoToride = base.edges.find((e) => e.key === last.key && e.index === 19)
   if (intoToride) track[track.length - 1] = { ...last, index: intoToride.index, path: intoToride.path }
-  const direct = (id, e) => ({ ...e, key: edgeKey(id, e.a, e.b) })
+  // A saved, user-updated guide can still mark 日暮里–取手 green.
+  // Copy the physical interval only. The new service owns its colour and code.
+  const direct = (id, { a, b, path, index, km, kmProvisional }) => ({
+    a, b, path, index, km, kmProvisional, key: edgeKey(id, a, b),
+  })
   const jl = track.slice(4).map((e) => direct('jr-jl', e))
   // Retain the detail tile slot for 北千住–綾瀬. Only JJ passes through
   // this shape. The local connection here is the existing 千代田線 C18–C19.
@@ -82,6 +86,7 @@ export function splitJoban(lines, edges, current) {
   }
   addService(lines, edges, base, {
     id: source, edges: north, numbers: {},
+    brand: base.brand && { ...base.brand, sections: [] },
     stations: base.stations.filter((s) => s === 's2925' || !corridor.includes(s)),
   })
   install('jr-jj', '常磐線快速', 'JJ', '#00c18a', rapid, jj)
