@@ -36,15 +36,14 @@
         ><button data-act="out" aria-label="縮小"><i data-i="minus"></i></button>
       </div>
     </div>
+    <div id="map-mode" role="group" aria-label="表示中の地図" hidden>
+      <span id="map-mode-label" role="status"></span>
+      <button data-act="home" aria-describedby="map-mode-label">完了</button>
+    </div>
     <button data-act="gps" class="float" id="gps" aria-label="現在地を表示"><i data-i="gps"></i></button>
     <div id="scale"></div>
-    <nav id="dock" aria-label="メイン">
-      <button data-act="home" class="active" aria-current="page"><i data-i="map"></i>路線図</button>
-      <button data-act="rides"><i data-i="train"></i>乗りつぶし</button>
-      <button data-act="time"><i data-i="time"></i>年代</button>
-    </nav>
     <button id="credit" data-act="about">国土数値情報・国土地理院 加工</button>
-    <div id="flag" hidden></div>
+    <div id="flag" hidden>記録する区間をタップ</div>
     <section id="sheet" aria-label="地図の詳細" hidden></section>
     <aside id="update-notice" aria-label="更新のお知らせ" hidden>
       <button data-act="updateDetails"><i data-i="download"></i><span role="status">更新があります</span><i data-i="chevron"></i></button>
