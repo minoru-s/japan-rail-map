@@ -271,15 +271,13 @@ export function separateServices(lines) {
     track(one, -0.62, ...ids)
     track(two, 0.62, ...ids)
   }
-  // JJ passes 鶯谷, 綾瀬 and each JL-only platform. Distinct geometry
-  // and boarding stops are retained in both directions, even for shared pairs.
+  // Match JB/JC and JB/JO. Keep JL on the centreline so the station at
+  // 綾瀬 stays clear of the passing rapid even at the start of the local line.
+  const spacing = 1.1
   if (lines.has('jr-jl')) {
-    track('jr-jj', 1.18, 's3505', 's3417')
-    track('jr-jj', 1.18, 's3363', 's3260', 's3136')
-    track('jr-jj', 0.83, ...lines.get('jr-jj').stations.slice(5))
-    track('jr-jl', -0.83, ...lines.get('jr-jl').stations)
+    track('jr-jj', spacing, 's3505', 's3417')
+    track('jr-jj', spacing, ...lines.get('jr-jj').stations.slice(3)) // 南千住–取手
     track('l8bd369d0', -1.18, 's3363', 's3260') // 日比谷線・つくばエクスプレス・JJ
-    track('lbba340f7', -0.78, 's3260', 's3214') // 北千住–綾瀬 C18–C19
   }
   if (lines.has('jr-mino-akasaka')) {
     track('laf753565', -1.55, 's4923', 's4914') // 大垣–垂井
@@ -308,7 +306,7 @@ export function separateServices(lines) {
   // 北総線 and 成田スカイアクセス線 have different intermediate stops.
   track(
     'l194f63be',
-    0.7,
+    spacing / 2,
     's3248',
     's3244',
     's3229',
@@ -325,10 +323,10 @@ export function separateServices(lines) {
     's3083',
     's3125',
   )
-  track('l4c271322', -0.7, 's3248', 's3187', 's3146', 's3090', 's3125')
+  track('l4c271322', -spacing / 2, 's3248', 's3187', 's3146', 's3090', 's3125')
   // JR and both 京成 services into 成田空港.
-  track('l4c271322', -1.18, 's3173', 's3203')
-  track('l8727ab1e', 1.18, 's3173', 's3203')
+  track('l4c271322', -spacing, 's3173', 's3203')
+  track('l8727ab1e', spacing, 's3173', 's3203')
   pair('lb6303e02', 'l33d741b1', 's4072', 's4044', 's4025') // 目黒–白金高輪
   pair(
     'l7c1e95f5',
@@ -356,8 +354,8 @@ export function separateServices(lines) {
   pair('lb57ddd6b', 'l9b5590d8', 's6996', 's6981') // 大物–尼崎
   track('l541fd18b', 0.68, 's6786', 's6724', 's6707', 's6645') // 飯田線
   track('lc1ebe155', -0.68, 's6786', 's6614') // 名鉄名古屋本線
-  track('jr-jb', -0.55, 's3654', 's3639')
-  track('jr-jo-rapid', 0.55, 's3668', 's3639')
+  track('jr-jb', -spacing / 2, 's3654', 's3639')
+  track('jr-jo-rapid', spacing / 2, 's3668', 's3639')
   track('jr-jk', -0.55, 's3236', 's3210', 's3155')
   track('jr-ju', 0.55, 's3278', 's3155')
   track('jr-jt', -1.1, 's4432', 's4633')
@@ -423,8 +421,8 @@ export function separateServices(lines) {
   track('jr-jo', -3, 's4297', 's4235', 's4095', 's3872') // 武蔵小杉–新橋
   track('jr-jt', -1.82, 's3766', 's3872') // 有楽町は通過
   track('l6b423752', -2.4, 's3766', 's4095') // 東海道新幹線は東海道線の海側
-  track('lf809daa9', -2, 's3064', 's3043') // 馬橋–幸谷は常磐線各駅停車の外側
-  track('la99a0b95', 1.9, 's3164', 's3146') // 松戸線は北総・スカイアクセスの外側
+  track('lf809daa9', -1.17, 's3064', 's3043') // 馬橋–幸谷は常磐線各駅停車の外側
+  track('la99a0b95', 1.75, 's3164', 's3146') // 松戸線は北総・スカイアクセスの外側
   // 京急はJR各線の海側、相鉄は山側。
   track('l3f7defcb', -2.25, 's4506', 's4520', 's4538', 's4560', 's4569', 's4579', 's4598', 's4612', 's4633')
   track('l11c3027d', 1.7, 's4633', 's4653', 's4669', 's4668')

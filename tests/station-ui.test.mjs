@@ -4,13 +4,55 @@ import { readFileSync } from 'node:fs'
 import { gunzipSync } from 'node:zlib'
 import { esc, network } from '../src/model.js'
 import { stationResources } from '../src/official.js'
-import { badge, stationContent } from '../src/station-ui.js'
+import { badge, bindStationSheet, stationContent } from '../src/station-ui.js'
 
 const catalog = JSON.parse(readFileSync('packs/catalog.json'))
 const net = network(JSON.parse(gunzipSync(readFileSync('packs/' + catalog.atlas.url))))
 const find = (name) => net.ranked.find((s) => s.name === name)
 const guidePage = (ui) => ui.split('id="page-guide"')[1].split('<div class="station-page"')[0]
 const guide = (name) => guidePage(stationContent(net, find(name), true, false))
+
+test('駅情報を閉じるとリンクを破棄し、地図のタップで開いた次の駅にもクリックを引き継がない', (t) => {
+  const before = globalThis.ResizeObserver
+  globalThis.ResizeObserver = class { observe() {} disconnect() {} }
+  t.after(() => {
+    if (before) globalThis.ResizeObserver = before
+    else delete globalThis.ResizeObserver
+  })
+  const sheet = Object.assign(new EventTarget(), {
+    style: { removeProperty() {} },
+    querySelector: () => ({ children: [] }),
+    querySelectorAll: (selector) => selector === 'a.guide-link' ? sheet.links : [],
+    replaceChildren() { this.links = [] },
+  })
+  function open() {
+    const link = { href: 'https://example.org/', removeAttribute(key) { delete this[key] } }
+    sheet.links = [link]
+    return { link, close: bindStationSheet(sheet, () => {}) }
+  }
+  function send(target, type, detail = 1) {
+    sheet.closest = () => target
+    return sheet.dispatchEvent(Object.assign(new Event(type, { cancelable: true }), { detail }))
+  }
+  const first = open()
+  send(first.link, 'pointerdown')
+  first.close()
+  assert.equal(first.link.href, undefined)
+  assert.equal(sheet.links.length, 0)
+
+  const { link, close } = open()
+  assert.equal(send(link, 'click'), false) // delayed click after map pointerup
+  send(link, 'pointerdown')
+  assert.equal(send(link, 'click'), true) // immediate intentional tap
+  assert.equal(send(link, 'click'), false)
+  send(link, 'pointerdown')
+  send(link, 'pointercancel')
+  assert.equal(send(link, 'click'), false)
+  send({}, 'pointerdown')
+  assert.equal(send(link, 'click'), false)
+  assert.equal(send(link, 'click', 0), true) // keyboard
+  close()
+})
 
 test('現行地図の全駅で路線・徒歩連絡・公式リンクを過不足なく表示する', () => {
   for (const s of net.ranked) {

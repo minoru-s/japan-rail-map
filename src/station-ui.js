@@ -159,6 +159,21 @@ export function bindStationSheet(sheet, dismiss) {
   const handle = sheet.querySelector('.grabber')
   const bar = sheet.querySelector('.bar')
   const pages = sheet.querySelector('.station-pages')
+  // Map pointerup can mount a sheet under the finger before the browser sends
+  // click. Only accept a pointer click that started on this sheet's same control.
+  const events = new AbortController()
+  const capture = { capture: true, signal: events.signal }
+  let pressed = null
+  sheet.addEventListener('pointerdown', (e) => { pressed = e.target.closest('a, button') }, capture)
+  sheet.addEventListener('pointercancel', () => { pressed = null }, capture)
+  sheet.addEventListener('click', (e) => {
+    const control = e.target.closest('a, button')
+    const matched = control === pressed
+    pressed = null
+    if (!control || matched || (!e.detail && !e.pointerType)) return // keyboard or assistive technology
+    e.preventDefault()
+    e.stopPropagation()
+  }, capture)
   const observer = new ResizeObserver(() => {
     bar.style.touchAction = bar.scrollHeight > bar.clientHeight + 1 ? 'pan-y' : ''
     if (sheet.classList.contains('dragging')) return
@@ -203,7 +218,11 @@ export function bindStationSheet(sheet, dismiss) {
     el.onpointerup = el.onpointercancel = el.onlostpointercapture = finish
   }
   return () => {
+    events.abort()
     observer.disconnect()
     sheet.style.removeProperty('--drag-height')
+    // A queued click can still navigate a detached anchor.
+    for (const link of sheet.querySelectorAll('a.guide-link')) link.removeAttribute('href')
+    sheet.replaceChildren()
   }
 }
