@@ -43,7 +43,7 @@
     <noscript>
       <style>
         body { overflow: auto; padding: 20px; }
-        body > :not(#sheet), #privacy-setting { display: none !important; }
+        body > :not(#sheet) { display: none !important; }
         body #sheet[hidden] { display: block !important; position: static; max-height: none; box-shadow: none; }
       </style>
     </noscript>
@@ -95,9 +95,8 @@
         <p>路線を選び「乗車を記録」で乗降駅を指定します。「…」の「乗りつぶし」で踏破率や乗った区間を確認できます。駅の訪問は駅ごとに「訪問済みにする」で記録します。</p>
         <h2>いつの路線図ですか？</h2>
         <p>現行版の線路と駅の位置は、<a href="https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-N02-2025.html" target="_blank" rel="noopener">2025年12月31日時点の国土数値情報（鉄道）</a>が基準です。路線名などにはそれ以降の資料も使っています。表示設定の「年代・旧線の重ね合わせ」で2020〜2024年の路線図と比較できます。</p>
-        <h2 id="privacy">プライバシー</h2>
-        <p>お気に入りと乗車・訪問記録はこのブラウザに保存します。利用状況の分析を許可した場合のみ、Google アナリティクスが Cookie を使ってアクセス数や端末の種類などを集計します。検索語、地図の座標、個人の記録は計測に含めません。<a href="https://policies.google.com/technologies/partner-sites?hl=ja" target="_blank" rel="noopener noreferrer">Google のデータ利用について</a></p>
-        <label id="privacy-setting" hidden><input type="checkbox" id="analytics-enabled" />利用状況の分析を許可する</label>
+        <h2>プライバシー</h2>
+        <p>お気に入りと乗車・訪問記録はこのブラウザに保存します。公開版では、アクセス数の集計に Google アナリティクスと Cookie を使用します。検索語、地図の座標、個人の記録は計測に含めません。<a href="https://policies.google.com/technologies/partner-sites?hl=ja" target="_blank" rel="noopener noreferrer">Google のデータ利用について</a></p>
       </article>
     </section>
     <aside id="update-notice" aria-label="更新のお知らせ" hidden>
@@ -115,13 +114,6 @@
       <footer>
         <button id="install-later">あとで</button>
         <button id="install-now">インストール</button>
-      </footer>
-    </aside>
-    <aside id="privacy-notice" aria-label="利用状況の分析" hidden>
-      <p>利用状況の分析に Google アナリティクスの Cookie を使ってもよいですか？ <button data-act="privacy">詳細</button></p>
-      <footer>
-        <button id="analytics-no">許可しない</button>
-        <button id="analytics-yes">許可する</button>
       </footer>
     </aside>
     <div id="toast" role="status" hidden></div>

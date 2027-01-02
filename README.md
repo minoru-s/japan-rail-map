@@ -53,7 +53,7 @@
 
 ## ご利用にあたって
 
-公開版では、許可した場合のみ Google アナリティクスの Cookie を使い、アクセス数や端末の種類などを集計します。検索語・地図の座標・お気に入り・乗車記録・訪問駅は計測に含めません。右上の「…」→「使い方・データと出典」→「プライバシー」からいつでも変更できます。[Google のデータ利用について](https://policies.google.com/technologies/partner-sites?hl=ja)
+公開版では、アクセス数の集計に Google アナリティクスと Cookie を使用します。検索語、地図の座標、お気に入り、乗車・訪問記録は計測に含めません。[Google のデータ利用について](https://policies.google.com/technologies/partner-sites?hl=ja)
 
 現行版の線路や駅の位置は、**2025年12月31日** 時点の[国土数値情報（鉄道）](https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-N02-2025.html)をもとにしています。
 
