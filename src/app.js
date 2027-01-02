@@ -6,7 +6,7 @@ import {
 } from './passenger-names.js'
 import { serviceIndex, serviceRide } from './services.js'
 import {
-  badge, stationContent, visitLabel, switchStationTab, bindStationSheet, grabber, resizeStation,
+  badge, stationContent, visitLabel, switchStationTab, bindDetailSheet, grabber, resizeStation,
 } from './station-ui.js'
 import { searchNetwork, stationSubtitle } from './search.js'
 import { RailMap } from './map.js'
@@ -159,18 +159,19 @@ const srow = (s, l) =>
     l ? badge(l, s.id) : icon('pin'),
   )
 const para = (s) => '<p>' + h(s) + '</p>'
-let unbindStation
-function clearStationSheet() {
-  unbindStation?.()
-  unbindStation = null
+let unbindDetail
+function clearDetailSheet() {
+  unbindDetail?.()
+  unbindDetail = null
 }
 function panel(key, title, body, extra = '', cls = '', sub = '') {
-  clearStationSheet()
+  clearDetailSheet()
+  const detail = ['line', 'station', 'choose'].includes(key)
   mode = key
   $('#flag').hidden = key !== 'paint'
   sheet.dataset.mode = key
   sheet.setAttribute('aria-label', title || '検索')
-  sheet.className = cls || (['line', 'station', 'choose'].includes(key) ? 'peek' : '')
+  sheet.className = cls || (detail ? 'peek' : '')
   sheet.hidden = false
   document.body.classList.add('panel')
   sheet.innerHTML =
@@ -186,10 +187,12 @@ function panel(key, title, body, extra = '', cls = '', sub = '') {
     '</button></div><div class="body">' +
     body +
     '</div>'
+  // A long press can also open the place form before the finger lifts.
+  if (detail || key === 'place') unbindDetail = bindDetailSheet(sheet, close)
 }
 const body = () => sheet.querySelector('.body')
 function close() {
-  clearStationSheet()
+  clearDetailSheet()
   sheet.hidden = true
   $('#flag').hidden = true
   mode = ''
@@ -389,7 +392,6 @@ function station(s, item = null) {
   const subtitle = [s.en || s.kana, s.pref].filter(Boolean).join(' · ')
   const display = s.name.length >= 9 ? 'station long-title' : 'station'
   panel('station', s.name, content, fav('s:' + s.id), display, subtitle)
-  unbindStation = bindStationSheet(sheet, close)
   map.render()
 }
 function linePanel(l, keep = false) {
