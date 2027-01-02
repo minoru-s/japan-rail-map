@@ -93,19 +93,26 @@ let map,
   lastMiss = 0,
   watch = null,
   follow = false,
-  oldView = null,
-  request = 0
+  oldView = null
 let kind = '全体',
   by = 'operatorName',
   primaryOnly = read('primaryOnly', true),
   placeDraft = null,
-  historyYear = 2020,
-  compare = false
+  historyYear = 2020
 const live = () => t.year === 2025
 const day = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Tokyo' })
+function hasMappedRides() {
+  for (const key of t.done) if (present.edges.has(key)) return true
+  return false
+}
 function update() {
   persist('book', t.book)
   t.done = covered(t.book)
+  // Deleting the last ride or restoring an empty backup must not leave a grey map.
+  if (t.riding && !hasMappedRides()) {
+    t.riding = false
+    showMapMode()
+  }
   map.render()
 }
 const appIcon = () => t.dark ? './icon-192-dark.png' : './icon-192.png'
@@ -158,6 +165,7 @@ function clearStationSheet() {
 function panel(key, title, body, extra = '', cls = '', sub = '') {
   clearStationSheet()
   mode = key
+  $('#flag').hidden = key !== 'paint'
   sheet.dataset.mode = key
   sheet.setAttribute('aria-label', title || '検索')
   sheet.className = cls || (['line', 'station', 'choose'].includes(key) ? 'peek' : '')
@@ -178,19 +186,18 @@ function panel(key, title, body, extra = '', cls = '', sub = '') {
     '</div>'
 }
 const body = () => sheet.querySelector('.body')
-function dismiss(reset = true) {
+function close() {
   clearStationSheet()
   sheet.hidden = true
+  $('#flag').hidden = true
   mode = ''
   document.body.classList.remove('panel')
-  if (reset) {
-    t.service = null
-    t.selected = null
-    t.focus = null
-    t.edit = false
-    t.mark.clear()
-    oldView = null
-  }
+  t.service = null
+  t.selected = null
+  t.focus = null
+  t.edit = false
+  t.mark.clear()
+  oldView = null
   map.render()
 }
 function pause() {
@@ -203,37 +210,25 @@ function go(p, z) {
   t.view = { lon: p.lon, lat: p.lat, z: z ?? p.z ?? 14, a: 0 }
   map.render()
 }
-function showFlag() {
-  const flag = $('#flag')
-  flag.hidden = live() && !t.diff && !t.edit
-  flag.textContent = t.edit
-    ? '記録する区間をタップ'
-    : t.diff
-      ? '現在 ＋ ' + historyYear + '年の旧線候補'
-      : t.year + '年の路線図'
-  for (const b of document.querySelectorAll('#dock button')) {
-    const active = b.dataset.act === (!live() || t.diff ? 'time' : t.riding ? 'rides' : 'home')
-    b.classList.toggle('active', active)
-    b.setAttribute('aria-current', active ? 'page' : 'false')
-  }
+function showMapMode() {
+  const label = t.riding ? '乗りつぶしマップ'
+    : t.diff ? '現在 ＋ ' + historyYear + '年の旧線候補'
+    : !live() ? t.year + '年の路線図' : ''
+  $('#map-mode').hidden = !label
+  $('#map-mode-label').innerHTML = label ? icon(t.riding ? 'train' : 'time') + h(label) : ''
 }
-function changeNetwork(n, y) {
-  dismiss()
-  t.year = y
-  net = n
-  t.riding = false
-  t.diff = null
-  map.setData(n)
-  showFlag()
-}
-function home(riding = false) {
-  request++
-  compare = false
-  if (net !== present) changeNetwork(present, 2025)
-  else dismiss()
+// Only explicit map actions change the presentation. Sheets and their drafts
+// can open and close independently, without moving the camera.
+function showMap({ riding = false, year = 2025, past, overlay = false } = {}) {
+  const next = past && !overlay ? network(past) : present
+  close()
+  net = next
+  if (past) historyYear = year
+  t.year = overlay ? 2025 : year
+  t.diff = overlay ? past.diff : null
   t.riding = riding
-  t.diff = null
-  showFlag()
+  map.setData(net)
+  showMapMode()
   map.render()
 }
 const scaleBar = $('#scale'),
@@ -284,10 +279,7 @@ function emit(event, value) {
   pause()
   if (event === 'station') station(value, t.service?.path.some((s) => s.id === value.id) ? t.service : null)
   if (event === 'line') linePanel(value)
-  if (event === 'empty') {
-    dismiss()
-    showFlag()
-  }
+  if (event === 'empty') close()
   if (event === 'lines') {
     if (value.length === 1) linePanel(value[0])
     else panel('choose', '路線を選択', value.map((l) => lrow(l)).join(''))
@@ -384,7 +376,7 @@ function guideLink(url, title, sub) {
 }
 function station(s, item = null) {
   if (!s) return
-  if (!item) dismiss()
+  if (!item) close()
   pause()
   t.focus = s
   const content = stationContent(net, s, live(), t.book.visits.includes(s.id), item)
@@ -396,7 +388,7 @@ function station(s, item = null) {
 }
 function linePanel(l, keep = false) {
   if (!l) return
-  if (!keep) dismiss()
+  if (!keep) close()
   ensure(l)
   pause()
   t.selected = l
@@ -480,7 +472,6 @@ function linePanel(l, keep = false) {
       )
       .join('')
   panel('line', routeName(l), html, fav('l:' + l.id), '', [lineSubtitle(l), l.code].filter(Boolean).join('　'))
-  showFlag()
   map.render()
 }
 function serviceChips(line) {
@@ -498,7 +489,7 @@ function serviceRow(item) {
   return row('findService', item.index, item.name + '　' + item.section, sub, badge(item.lines[0]))
 }
 function serviceList(filter) {
-  if (!live()) home()
+  if (!live()) showMap()
   const items = [...services.all.values()]
   const render = (through) => {
     panel('services', '列車の停車駅',
@@ -592,7 +583,6 @@ function serviceRecord() {
 function record() {
   const l = t.selected
   t.edit = false
-  showFlag()
   const choices = l.stations
     .map((id) => '<option value="' + h(id) + '">' + h(net.stations.get(id).name) + '</option>')
     .join('')
@@ -674,7 +664,6 @@ function paint(all) {
     'tiny',
     routeName(t.selected),
   )
-  showFlag()
   map.render()
 }
 function addRide(keys, from = '', to = '') {
@@ -808,7 +797,13 @@ const pct = (u, d) => (d ? ((100 * u) / d).toFixed(1) + '%' : '—')
 const km = (x) => (x / 10).toLocaleString('ja', { maximumFractionDigits: 1 })
 function dashboard() {
   const { group, total: s, visits, stations } = stats(present, t.book, kind, by, primaryOnly)
-  let html =
+  let html = hasMappedRides()
+    ? row('rideMap', '', '乗りつぶしマップを表示', '乗った区間を路線の色で表示します', icon('map'))
+    : '<div class="ride-intro"><b>' +
+      (t.book.rides.length ? '現行の地図に表示できる乗車記録がありません' : 'まだ乗車記録がありません') +
+      '</b>' + para('路線を選び、「乗車を記録」から乗った区間を登録すると、地図で確認できます。') +
+      btn('findRide', icon('search') + '路線を探す', 'ride-search') + '</div>'
+  html +=
     '<div class="chips">' +
     ['全体', ...kinds].map((k) => chip('kind', k, k, kind === k)).join('') +
     '</div><div class="chips">' +
@@ -840,11 +835,9 @@ function dashboard() {
     ' / ' +
     stations +
     ' 駅</div>'
+  if (t.book.rides.length) html += row('log', '', '生涯の乗車記録', '', icon('time'))
   html +=
-    '<div class="actions">' +
-    btn('log', '生涯記録') +
-    btn('rideMap', '地図を見る', 'primary') +
-    '</div><div class="chips">' +
+    '<div class="chips">' +
     [
       ['operatorName', '事業者'],
       ['pref', '都道府県'],
@@ -876,7 +869,7 @@ function dashboard() {
         (o.km ? '　' + km(o.used) + ' / ' + km(o.km) + ' km' : '') +
         '</small></span>' +
         (o.km ? (o.unknown || o.provisional ? '暫定 ' : '') + pct(o.used, o.km) : '<small>未集計</small>')
-      return l ? btn('findLine', block, 'row', l.id) : '<div class="row">' + block + '</div>'
+      return l ? btn('statsLine', block, 'row', l.id) : '<div class="row">' + block + '</div>'
     })
     .join('')
   panel('stats', '乗りつぶし', html)
@@ -925,7 +918,7 @@ function menu() {
     row('city', '全国', '全国を表示', '', icon('fit')) +
       row('showServices', '', '列車の停車駅', '種別・他社線への直通', icon('train')) +
       row('starred', '', 'お気に入り', 'エリア・駅・路線・地点', icon('star')) +
-      row('stats', '', '乗りつぶし統計', '距離・訪問駅・事業者別の記録', icon('stats')) +
+      row('stats', '', '乗りつぶし', '乗車区間・踏破率・訪問駅', icon('stats')) +
       row('log', '', '生涯の乗車記録', '', icon('time')) +
       row('installApp', '', 'アプリをインストール', '', icon('addCircle')) +
       row('offline', '', 'オフライン地図', updates.available ? '更新があります' : '全国・地域別・過去年の保存と削除', icon('download')) +
@@ -951,7 +944,8 @@ function layers() {
   panel(
     'layers',
     '表示設定',
-    '<h3>表示する事業者</h3><div class="chips">' +
+    row('time', '', '年代・旧線の重ね合わせ', '', icon('time')) +
+      '<h3>表示する事業者</h3><div class="chips">' +
       kinds.map((k) => chip('filter', k, k, t.kinds.includes(k))).join('') +
       '</div>' +
       toggle('major', '広域で幹線を太くする') +
@@ -959,11 +953,10 @@ function layers() {
       toggle('dark', 'ダークモード') +
       toggle('north', '北向きに固定') +
       para('北向き固定を解除すると、2本指で回転できます。') +
-      row('time', '', '年代・旧線の重ね合わせ', '', icon('time')) +
       row('offline', '', 'オフライン地図', '', icon('download')),
   )
 }
-function timePanel() {
+function timePanel(compare = !!t.diff, selected = historyYear) {
   const years = [2020, 2021, 2022, 2023, 2024].filter((y) => hasFile('y' + y))
   if (!years.length) return panel('time', '年代', para('過去のデータがありません。'))
   panel(
@@ -973,14 +966,13 @@ function timePanel() {
       chip('compare', '0', '当時の路線図', !compare) +
       chip('compare', '1', '現在に旧線を重ねる', compare) +
       '</div><div class="card"><b id="yearText">' +
-      historyYear +
+      selected +
       '年版</b><input type="range" aria-label="表示年" min="' +
       years[0] +
       '" max="2024" step="1" value="' +
-      historyYear +
+      selected +
       '"></div><div class="actions">' +
-      btn('home', '現在に戻る') +
-      btn('applyYear', '表示する', 'primary') +
+      btn('applyYear', '表示する', 'primary', compare ? '1' : '0') +
       '</div>' +
       para(
         '現行版の線路や駅の位置は2025年12月31日時点です。路線名や停車駅の案内には、それ以降の資料も使っています。旧年版は地下鉄など一部を除き、国交省の原典路線名で表示します。破線は旧線形と現行線形の差で、移設・資料の精度差も含みます。廃止認定や当時の運行を示すものではありません。',
@@ -992,24 +984,25 @@ function timePanel() {
       ),
   )
   sheet.querySelector('input').oninput = (e) => {
-    historyYear = +e.target.value
-    $('#yearText').textContent = historyYear + '年版'
+    $('#yearText').textContent = e.target.value + '年版'
   }
 }
-async function year() {
-  const serial = ++request,
-    y = historyYear,
-    overlay = compare
-  toast('読み込み中…')
+async function applyYear(id, button) {
+  const slider = sheet.querySelector('input')
+  const year = +slider.value
+  // Closing, reopening or changing the comparison replaces this request's controls.
+  const current = () => mode === 'time' && button.isConnected
+  slider.disabled = button.disabled = true
+  button.textContent = '読み込み中…'
   try {
-    const past = await unpack('y' + y)
-    if (serial !== request || mode !== 'time') return
-    changeNetwork(overlay ? present : network(past), overlay ? 2025 : y)
-    if (overlay) t.diff = past.diff
-    showFlag()
-    map.render()
-    toast(overlay ? '旧線候補を破線で表示します' : y + '年版に切り替えました')
+    const past = await unpack('y' + year)
+    if (!current()) return
+    showMap({ year, past, overlay: id === '1' })
+    if (t.diff) toast('旧線の候補を破線で表示しています')
   } catch {
+    if (!current()) return
+    slider.disabled = button.disabled = false
+    button.textContent = '表示する'
     toast('この年のデータを取得できません')
   }
 }
@@ -1183,10 +1176,6 @@ function flip(list, id) {
   if (i < 0) list.push(id)
   else list.splice(i, 1)
 }
-function close() {
-  dismiss()
-  showFlag()
-}
 function findLine(l) {
   if (l) {
     linePanel(l)
@@ -1213,14 +1202,18 @@ const handlers = {
   share: gpsShare,
   stats: dashboard,
   log,
-  time: timePanel,
-  applyYear: year,
-  home: () => home(false),
-  rides: () => {
-    home(true)
-    dashboard()
+  time: () => timePanel(),
+  applyYear,
+  home: () => showMap(),
+  rideMap: () => showMap({ riding: true }),
+  findRide: () => {
+    if (!live()) showMap()
+    search()
   },
-  rideMap: () => home(true),
+  statsLine: (id) => {
+    if (!live()) showMap()
+    findLine(present.lines.get(id))
+  },
   in: () => map.zoom(1),
   out: () => map.zoom(-1),
   north: () => {
@@ -1264,7 +1257,7 @@ const handlers = {
     servicePanel(services.all.get(+id))
   },
   findService: (id) => {
-    dismiss()
+    close()
     servicePanel(services.all.get(+id), true)
   },
   serviceStation: (id) => {
@@ -1319,7 +1312,7 @@ const handlers = {
     update()
   },
   starred: () => {
-    if (!live()) home()
+    if (!live()) showMap()
     starred()
   },
   addArea: () => {
@@ -1385,10 +1378,7 @@ const handlers = {
       saving = false
     }
   },
-  compare: (id) => {
-    compare = id === '1'
-    timePanel()
-  },
+  compare: (id) => timePanel(id === '1', +sheet.querySelector('input').value),
   copy: async () => {
     const input = $('#url')
     input.select()
@@ -1431,7 +1421,10 @@ document.addEventListener('change', (e) => {
   }
 })
 addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && map) close()
+  if (e.key === 'Escape' && map) {
+    if (!mode && !$('#map-mode').hidden) showMap()
+    else close()
+  }
   if (mode !== 'station' || !e.target.closest?.('[role=tab]')) return
   const tabs = [...sheet.querySelectorAll('[role=tab]')]
   const i = tabs.indexOf(e.target)
@@ -1456,7 +1449,7 @@ async function startApp() {
     services = serviceIndex(present)
     t.book = reconcileBook(t.book, present)
     map = new RailMap($('#map'), t, base, net, emit)
-    changeNetwork(net, 2025)
+    showMap()
     updates.start()
   } catch (err) {
     console.error(err)
