@@ -1239,7 +1239,7 @@ body.panel #update-notice { display: none }
 .install-steps li { padding: 5px 0 5px 3px }
 .install-steps li::marker { color: var(--blue); font-weight: 600 }
 /* Match the search field's edges and leave the map controls accessible. */
-#install-notice, #privacy-notice {
+#install-notice {
   position: fixed;
   z-index: 1;
   top: calc(var(--top) + 62px);
@@ -1252,11 +1252,6 @@ body.panel #update-notice { display: none }
   box-shadow: var(--shade);
 }
 body.panel #install-notice,
-body.panel #privacy-notice,
-#map-mode:not([hidden]) ~ #privacy-notice,
-#flag:not([hidden]) ~ #privacy-notice,
-#update-notice:not([hidden]) ~ #privacy-notice,
-#install-notice:not([hidden]) ~ #privacy-notice,
 #map-mode:not([hidden]) ~ #install-notice,
 #flag:not([hidden]) ~ #install-notice,
 #update-notice:not([hidden]) ~ #install-notice { display: none }
@@ -1269,17 +1264,12 @@ body.panel #privacy-notice,
 #install-notice img { flex: none; border-radius: 23% }
 #install-notice b { font-weight: 640 }
 #install-message { margin: 2px 0 0; font-size: .84rem; line-height: 1.45 }
-#privacy-notice p { margin: 12px 16px; color: var(--secondary) }
-#privacy-notice p button { color: var(--blue); line-height: 1.8; padding: 0 4px }
-#privacy-notice button + button { border-left: 1px solid var(--divider) }
 #guide { user-select: text; -webkit-user-select: text }
 #guide h1 { margin: 4px 0; font-size: 1.2rem }
 #guide h2 { margin: 20px 0 4px; font-size: 1rem }
 #guide p { color: var(--secondary); font-size: .94rem; line-height: 1.7 }
-#privacy-setting { display: flex; align-items: center; min-height: 48px; gap: 10px; cursor: pointer }
-#analytics-enabled { width: 20px; height: 20px; accent-color: var(--blue) }
-#install-notice footer, #privacy-notice footer { display: flex; border-top: 1px solid var(--divider) }
-#install-notice button, #privacy-notice footer button {
+#install-notice footer { display: flex; border-top: 1px solid var(--divider) }
+#install-notice button {
   flex: 1;
   min-height: 46px;
   padding: 5px 0;
@@ -1290,7 +1280,7 @@ body.panel #privacy-notice,
 #install-now { border-left: 1px solid var(--divider); font-weight: 620 }
 #install-notice button:active { background: var(--selected) }
 @media (min-width: 741px) {
-  #install-notice, #privacy-notice { top: 86px; left: 24px; width: 332px }
+  #install-notice { top: 86px; left: 24px; width: 332px }
 }
 #release:not(:empty) {
   background: var(--panel);

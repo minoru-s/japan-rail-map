@@ -1,67 +1,46 @@
 const id = 'G-9HXFCX9P8F'
 const site = 'https://minoru-s.github.io/japan-rail-map/'
-const key = 'tn-analytics'
 
-// Keep the third-party tag out of the offline bundle and the map's startup path.
+// Called once after the map is ready. Do not replay offline visits on reconnect.
 export function analytics(win = window) {
   const { document: doc, location, navigator } = win
   const url = location.origin + location.pathname
-  if (win.top !== win || (url !== site && url !== site + 'index.html')) return () => {}
+  if (win.top !== win || !navigator.onLine || (url !== site && url !== site + 'index.html')) return
+  if (win['ga-disable-' + id] || navigator.globalPrivacyControl) return
+  // Keep refusals from the previous version. Never write a consent choice.
+  try {
+    if (win.localStorage.getItem('tn-analytics') === 'no') return
+  } catch { return }
 
-  const notice = doc.querySelector?.('#privacy-notice')
-  const checkbox = doc.querySelector?.('#analytics-enabled')
-  let loaded = false, choice = null
-  try { choice = win.localStorage.getItem(key) } catch {}
-
+  win.dataLayer = win.dataLayer || []
   function tag() { win.dataLayer.push(arguments) }
-  function render() {
-    const allowed = choice === 'yes'
-    if (notice) notice.hidden = choice !== null || !navigator.onLine
-    if (checkbox) {
-      checkbox.checked = allowed
-      checkbox.parentElement.hidden = false
-    }
-    win['ga-disable-' + id] = !allowed
-    if (!allowed || loaded || !navigator.onLine) return
-    loaded = true
-    win.dataLayer = win.dataLayer || []
-    tag('consent', 'default', {
-      ad_storage: 'denied', ad_user_data: 'denied', ad_personalization: 'denied',
-      analytics_storage: 'granted',
-    })
-    tag('js', new Date())
-    // Shared links contain coordinates. Never use the raw URL or referrer.
-    tag('config', id, {
-      page_location: site,
-      page_referrer: /^https?:\/\//i.test(doc.referrer) ? new URL(doc.referrer).origin : '',
-      cookie_path: '/japan-rail-map/',
-      cookie_prefix: 'railmap',
-      cookie_domain: 'none',
-      allow_google_signals: false,
-      allow_ad_personalization_signals: false,
-    })
-    const script = doc.createElement('script')
-    script.async = true
-    script.referrerPolicy = 'no-referrer'
-    script.src = 'https://www.googletagmanager.com/gtag/js?id=' + id
-    doc.head.append(script)
-  }
-  function choose(yes) {
-    choice = yes ? 'yes' : 'no'
-    try { win.localStorage.setItem(key, choice) } catch {}
-    render()
-  }
-  win.addEventListener('storage', e => {
-    if (e.key === key || e.key === null) {
-      choice = e.newValue
-      render()
-    }
+  // No analytics storage for the EEA, UK or Switzerland.
+  tag('consent', 'default', {
+    analytics_storage: 'denied',
+    region: [
+      'AT', 'BE', 'BG', 'HR', 'CY', 'CZ', 'DK', 'EE', 'FI', 'FR', 'DE', 'GR', 'HU', 'IE',
+      'IT', 'LV', 'LT', 'LU', 'MT', 'NL', 'PL', 'PT', 'RO', 'SK', 'SI', 'ES', 'SE',
+      'IS', 'LI', 'NO', 'GB', 'CH',
+    ],
   })
-  win.addEventListener('online', render)
-  win.addEventListener('offline', render)
-  doc.querySelector?.('#analytics-yes')?.addEventListener('click', () => choose(true))
-  doc.querySelector?.('#analytics-no')?.addEventListener('click', () => choose(false))
-  checkbox?.addEventListener('change', () => choose(checkbox.checked))
-  render()
-  return choose
+  tag('consent', 'default', {
+    ad_storage: 'denied', ad_user_data: 'denied', ad_personalization: 'denied',
+  })
+  tag('js', new Date())
+  // Use GA4's initial page view. Map interactions never emit custom events.
+  tag('config', id, {
+    page_location: site,
+    page_referrer: '',
+    cookie_path: '/japan-rail-map/',
+    cookie_prefix: 'railmap',
+    cookie_domain: 'none',
+    cookie_expires: 0,
+    allow_google_signals: false,
+    allow_ad_personalization_signals: false,
+  })
+  const script = doc.createElement('script')
+  script.async = true
+  script.referrerPolicy = 'no-referrer'
+  script.src = 'https://www.googletagmanager.com/gtag/js?id=' + id
+  doc.head.append(script)
 }
