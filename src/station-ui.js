@@ -154,26 +154,40 @@ export function resizeStation(sheet, expand) {
   handle.setAttribute('aria-label', expand ? '駅情報を縮める' : '駅情報を広げる')
 }
 
-// Keep gestures on the title and handle. The lists scroll natively and the map is independent.
-export function bindStationSheet(sheet, dismiss) {
-  const handle = sheet.querySelector('.grabber')
-  const bar = sheet.querySelector('.bar')
-  const pages = sheet.querySelector('.station-pages')
-  // Map pointerup can mount a sheet under the finger before the browser sends
-  // click. Only accept a pointer click that started on this sheet's same control.
+// A gesture belongs to the control where it started, even when a panel
+// replaces another at the same coordinates. Keyboard activation needs no press.
+export function bindDetailSheet(sheet, dismiss) {
   const events = new AbortController()
   const capture = { capture: true, signal: events.signal }
+  const controlAt = (e) => e.target.closest('a, button, summary')
   let pressed = null
-  sheet.addEventListener('pointerdown', (e) => { pressed = e.target.closest('a, button') }, capture)
+  sheet.addEventListener('pointerdown', (e) => { pressed = controlAt(e) }, capture)
   sheet.addEventListener('pointercancel', () => { pressed = null }, capture)
   sheet.addEventListener('click', (e) => {
-    const control = e.target.closest('a, button')
+    const control = controlAt(e)
     const matched = control === pressed
     pressed = null
-    if (!control || matched || (!e.detail && !e.pointerType)) return // keyboard or assistive technology
+    const pointer = e.detail || e.pointerType || e.sourceCapabilities?.firesTouchEvents
+    if (!control || matched || !pointer) return
     e.preventDefault()
     e.stopPropagation()
   }, capture)
+  const observer = sheet.dataset.mode === 'station' ? bindStationDrag(sheet, dismiss) : null
+  return () => {
+    events.abort()
+    observer?.disconnect()
+    sheet.style.removeProperty('--drag-height')
+    // A queued click can still navigate a detached anchor.
+    for (const link of sheet.querySelectorAll('a[href]')) link.removeAttribute('href')
+    sheet.replaceChildren()
+  }
+}
+
+// Keep gestures on the title and handle. The lists scroll natively and the map is independent.
+function bindStationDrag(sheet, dismiss) {
+  const handle = sheet.querySelector('.grabber')
+  const bar = sheet.querySelector('.bar')
+  const pages = sheet.querySelector('.station-pages')
   const observer = new ResizeObserver(() => {
     bar.style.touchAction = bar.scrollHeight > bar.clientHeight + 1 ? 'pan-y' : ''
     if (sheet.classList.contains('dragging')) return
@@ -217,12 +231,5 @@ export function bindStationSheet(sheet, dismiss) {
     }
     el.onpointerup = el.onpointercancel = el.onlostpointercapture = finish
   }
-  return () => {
-    events.abort()
-    observer.disconnect()
-    sheet.style.removeProperty('--drag-height')
-    // A queued click can still navigate a detached anchor.
-    for (const link of sheet.querySelectorAll('a.guide-link')) link.removeAttribute('href')
-    sheet.replaceChildren()
-  }
+  return observer
 }

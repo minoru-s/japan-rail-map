@@ -7,6 +7,52 @@ const line = { id: 'L', edges: [] }, other = { id: 'M', edges: [] }
 const edge = { line, key: 'a-b' }
 const name = [40, 55, 120, 70, a]
 
+test('地図のタップはクリック先が確定してから1回だけパネルを開く', () => {
+  const events = []
+  const stage = { setPointerCapture() {} }
+  const map = {
+    stage, canvas: {}, state: { view: { z: 14, a: 0 } },
+    world: (x, y) => [x, y], settle() {}, move() {}, notify() {},
+    hit: (x, y) => events.push(hit(x, y)),
+    zoom: (...args) => events.push(['zoom', ...args]),
+  }
+  RailMap.prototype.gestures.call(map)
+  const stationTap = { pointerId: 1, button: 0, clientX: 90, clientY: 62 }
+  const lineTap = { ...stationTap, clientX: 160, clientY: 80 }
+  function release(tap) {
+    stage.onpointerdown(tap)
+    stage.onpointerup({ ...tap, type: 'pointerup' })
+  }
+  release(stationTap)
+  assert.deepEqual(events, []) // no favorite button under the pending click
+  stage.onclick()
+  stage.onclick()
+  assert.deepEqual(events, [['station', a]])
+  release(lineTap)
+  assert.equal(events.length, 1)
+  stage.onclick()
+  assert.deepEqual(events[1], ['lines', [line]])
+  release(lineTap)
+  stage.onclick()
+  assert.deepEqual(events[2], ['zoom', 1, 160, 80])
+
+  // Drag, pinch and cancellation must not leave a selectable tap behind.
+  stage.onpointerdown(stationTap)
+  stage.onpointermove(lineTap)
+  stage.onpointerup({ ...lineTap, type: 'pointerup' })
+  stage.onclick()
+  stage.onpointerdown(stationTap)
+  stage.onpointerdown({ ...lineTap, pointerId: 2 })
+  stage.onpointerup({ ...lineTap, type: 'pointerup', pointerId: 2 })
+  stage.onpointerup({ ...stationTap, type: 'pointerup' })
+  stage.onclick()
+  release(lineTap) // a pointerup with no click
+  stage.onpointerdown(stationTap)
+  stage.onpointercancel({ ...stationTap, type: 'pointercancel' })
+  stage.onclick()
+  assert.equal(events.length, 3)
+})
+
 // Use the same packed paths and projected hit boxes as a completed frame.
 function hit(x, y, options = {}) {
   const events = []

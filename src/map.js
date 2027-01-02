@@ -245,6 +245,7 @@ export class RailMap {
       ps = new Map()
     let old = null,
       start = null,
+      pendingTap = null,
       long = 0,
       lastTap = 0
     const point = (e) => [e.clientX, e.clientY]
@@ -260,6 +261,7 @@ export class RailMap {
       }
     }
     el.onpointerdown = (e) => {
+      pendingTap = null
       if (e.button !== 0) return
       el.setPointerCapture(e.pointerId)
       ps.set(e.pointerId, point(e))
@@ -297,14 +299,21 @@ export class RailMap {
       ps.delete(e.pointerId)
       if (!ps.size) this.settle()
       reset()
-      if (e.type === 'pointerup' && start) {
-        if (Date.now() - lastTap < 280 && this.lastPoint && dist(this.lastPoint, start) < 20)
-          this.zoom(1, ...start)
-        else this.hit(...start)
-        lastTap = Date.now()
-        this.lastPoint = start
-      }
+      // A touch browser can target the subsequent click at whatever is now
+      // under the finger. Keep the map in place until that click reaches it.
+      pendingTap = e.type === 'pointerup' ? start : null
       start = null
+    }
+    el.onclick = () => {
+      if (!pendingTap) return
+      const tap = pendingTap
+      pendingTap = null
+      const now = Date.now()
+      if (now - lastTap < 280 && this.lastPoint && dist(this.lastPoint, tap) < 20)
+        this.zoom(1, ...tap)
+      else this.hit(...tap)
+      lastTap = now
+      this.lastPoint = tap
     }
     el.onwheel = (e) => {
       e.preventDefault()
