@@ -50,7 +50,7 @@ python3 scripts/mileage.py public/data/network.json
 |[西武鉄道 営業キロ程表](https://www.seiburailway.jp/file.jsp?file%2F202603_km.pdf=)|12|93|176.6|多摩川線を含む|
 |[京阪電気鉄道 営業キロ程](https://www.keihan.co.jp/traffic/ticket/information/kirotei.html)|7|85|90.7|鋼索線は未収録|
 |[阪急電鉄 旅客営業規則 別表第1号](https://www.hankyu.co.jp/traveler/01_ryoryaku.pdf)|9|89|138.4|神戸高速線は未収録。宝塚線は石橋阪大前経由|
-|[京王電鉄 旅客営業規則 営業キロ程表](https://www.keio.co.jp/assets/pdf/train/ticket/about_ticket/ryokakueigyou_01_20261001.pdf)|6|68|84.7|京王線の新宿〜笹塚は初台・幡ヶ谷経由で集計|
+|[京王電鉄 旅客営業規則 営業キロ程表](https://www.keio.co.jp/assets/pdf/train/ticket/about_ticket/ryokakueigyou_01_20261001.pdf)|6|68|84.7|配布時の値。表示時は初台・幡ヶ谷経由を京王新線として、京王線の新宿〜笹塚3.6 kmを別に集計|
 |[東急電鉄 旅客営業規則 規則別表第1号](https://www.tokyu.co.jp/railway/pdf/eigyou_1.pdf)|9|100|103.3|目黒線は目黒〜田園調布、大井町線は大井町〜二子玉川。先の共用区間は東横線・田園都市線にのみ計上|
 |[相模鉄道 営業キロ程表](https://cdn.sotetsu.co.jp/media/2023/train/fare/kiro_only_230318.pdf)|3|26|42.2|相鉄新横浜線を含む|
 

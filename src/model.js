@@ -1,3 +1,6 @@
+import { splitJoban, resolveJobanRide } from './joban.js'
+import { splitKeio, resolveKeioRide } from './keio.js'
+import { splitOgaki, resolveOgakiRide } from './ogaki.js'
 import { applyJrKm } from './jr-km.js'
 import { attachGuides, guideDate, regionalServices } from './official.js'
 import { connectGuides, throughServices, separateServices } from './corridors.js'
@@ -92,7 +95,7 @@ export function network(raw) {
     line.keys = [...new Set(line.edges.map((e) => e.key).filter(Boolean))]
     applyBranding(line, stations, routes)
   }
-  const lines = passengerLines(raw.lines)
+  let lines = passengerLines(raw.lines)
   const current = raw.date === guideDate
   if (current) {
     attachGuides(lines, stations)
@@ -100,6 +103,15 @@ export function network(raw) {
     regionalServices(lines, routes)
   }
   throughServices(lines, stations, edges, current)
+  // Distances refer to the source station pairs, before assembling express legs.
+  if (current) applyJrKm({ lines, stations, edges })
+  const order = new Map([...lines.keys()].map((id, i) => [id, i]))
+  const legacyEdges = splitJoban(lines, edges, current)
+  splitKeio(lines, stations, edges, current)
+  splitOgaki(lines, stations, edges)
+  // Keep each new service next to its parent in station sheets.
+  const rank = (l) => order.get(l.id) ?? order.get(l.splitFrom)
+  lines = new Map([...lines].sort((a, b) => rank(a[1]) - rank(b[1])))
   for (const line of lines.values()) {
     if (line.pivot && line.operator === '近畿日本鉄道') applyBranding(line, stations, routes)
     for (const e of line.edges) e.line = line
@@ -116,7 +128,6 @@ export function network(raw) {
     )
   }
   separateServices(lines)
-  if (current) applyJrKm({ lines, stations, edges })
   const ranked = [...stations.values()].sort((a, b) => b.weight - a.weight)
   for (const s of ranked)
     s.query = norm([s.name, s.en, s.kana, ...s.lines.map((l) => l.numbers?.[s.id])].join(' '))
@@ -126,6 +137,7 @@ export function network(raw) {
     stations,
     edges,
     ranked,
+    legacyEdges,
     walks: walkingLinks(stations),
     diff: raw.diff || [],
   }
@@ -138,6 +150,7 @@ export function routes(line, from, to, limit = 4) {
   for (let i = 0; i < queue.length && i < 4000 && results.length < limit; i++) {
     const [node, path, seen] = queue[i]
     for (const e of line.adj.get(node) || []) {
+      if (e.oneWay && e.a !== node) continue
       const next = e.a === node ? e.b : e.a
       if (seen.has(next)) continue
       if (next === to) {
@@ -192,8 +205,8 @@ export function stats(net, book, kind = '全体', by = 'operatorName', primaryOn
     stations: all.size,
   }
 }
-// Resolve favorites and log entries saved before the two sections were joined.
-// Coverage is still calculated with the original, unmodified section keys.
+// Resolve renamed, joined and split passenger lines without assigning
+// ambiguous records to both of the new services.
 export function reconcileBook(book, net) {
   const ids = new Map()
   for (const line of net.lines.values()) {
@@ -204,6 +217,9 @@ export function reconcileBook(book, net) {
     k.startsWith('l:') && ids.has(k.slice(2)) ? 'l:' + ids.get(k.slice(2)) : k,
   )
   const rides = book.rides.map((r) => {
+    if (net.legacyEdges && r.keys.some((k) => net.legacyEdges.has(k))) return resolveJobanRide(r, net)
+    r = resolveKeioRide(r, net)
+    r = resolveOgakiRide(r, net)
     const line = net.lines.get(ids.get(r.line) || r.line)
     return line &&
       (r.line !== line.id ||

@@ -220,7 +220,7 @@ export const palettes = [
   {
     operator: '東日本旅客鉄道',
     source: 'https://www.jreast.co.jp/map/pdf/map_tokyo.pdf',
-    note: '東京近郊路線図の線色をPDFからRGBに変換。常磐線は中距離列車の案内色を基本とする。',
+    note: '東京近郊路線図の線色をPDFからRGBに変換。常磐線の取手以北は中距離列車の案内色。',
     lines: {
       中央線: '#007ac1',
       常磐線: '#007ac1',
@@ -1594,15 +1594,6 @@ export const sections = [
     from: '川越',
     to: '高麗川',
     color: '#a8a49e',
-  },
-  {
-    operator: '東日本旅客鉄道',
-    name: '常磐線',
-    source: 'https://traininfo.jreast.co.jp/train_info/img/ico_rosen_jj.svg',
-    note: '快速（JJ）の記号色を優先。各駅停車（JL）と中距離列車は同一線形。公式SVGから取得。',
-    from: '日暮里',
-    to: '取手',
-    color: '#00c18a',
   },
   {
     operator: '西日本旅客鉄道',
