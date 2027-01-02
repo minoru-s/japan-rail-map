@@ -431,10 +431,36 @@ def smoke(browser, proc):
         action("close").tap()
         return url
 
+    mode_bar = page.locator("#map-mode")
+
+    def open_stats():
+        action("menu").tap()
+        expect(action("stats")).to_contain_text("乗りつぶし")
+        action("stats").tap()
+
+    def finish_mode():
+        # Reading the camera via the share sheet also checks that closing a
+        # secondary sheet does not cancel an explicitly selected map mode.
+        view = shared_view()
+        done = mode_bar.locator('[data-act="home"]')
+        expect(done).to_have_text("完了")
+        done.tap()
+        expect(mode_bar).to_be_hidden()
+        assert shared_view() == view
+
     try:
         page.goto(ORIGIN + "/")
         ready()
         page.wait_for_load_state("networkidle")
+        expect(page.locator("#dock")).to_have_count(0)
+        expect(mode_bar).to_be_hidden()
+        initial_view = shared_view()
+        open_stats()
+        expect(page.locator("#sheet")).to_contain_text("乗車を記録")
+        expect(action("rideMap")).to_be_hidden()
+        action("close").tap()
+        expect(mode_bar).to_be_hidden()
+        assert shared_view() == initial_view
         pan_test(page)
         pan_test(page, rotated=True)
         search("銀座線", "銀座線", "findLine")
@@ -452,6 +478,18 @@ def smoke(browser, proc):
         expect(action("visit")).to_have_text("訪問済み")
         action("close").tap()
         print("PASS: saved eight Ginza line sections and a separate station visit", flush=True)
+
+        open_stats()
+        expect(action("rideMap")).to_be_visible()
+        action("close").tap()
+        expect(mode_bar).to_be_hidden()
+        open_stats()
+        action("rideMap").tap()
+        expect(mode_bar).to_be_visible()
+        expect(mode_bar).to_contain_text("乗りつぶしマップ")
+        page.locator("#map").press("ArrowRight")
+        finish_mode()
+        print("PASS: statistics leave the map alone and only explicit rides mode shows Done", flush=True)
 
         action("search").tap()
         expect(action("city")).to_have_text("全国 札幌 仙台 東京 横浜 名古屋 京都 大阪 広島 福岡 那覇".split())
@@ -572,19 +610,36 @@ def smoke(browser, proc):
         action("close").tap()
         print("PASS: offline reload, previous ride, visit, Kintetsu colors, E39 and station link", flush=True)
 
+        action("layers").tap()
         action("time").tap()
         year = page.locator('#sheet input[type="range"]')
         year.press("Home")
         year.press("ArrowRight")
         expect(page.locator("#yearText")).to_contain_text("2021")
         action("applyYear").tap()
-        expect(page.locator("#flag")).to_contain_text("2021", timeout=20000)
+        expect(mode_bar).to_be_visible(timeout=20000)
+        expect(mode_bar).to_contain_text("2021")
         search("御茶ノ水", "御茶ノ水", "findStation")
         expect(action("visit")).to_have_count(0)
         action("close").tap()
-        page.locator('#dock [data-act="home"]').tap()
-        expect(page.locator("#flag")).to_be_hidden()
-        print("PASS: historical year and return to the current map offline", flush=True)
+        expect(mode_bar).to_contain_text("2021")
+        finish_mode()
+
+        action("layers").tap()
+        action("time").tap()
+        action("compare", "1").tap()
+        year.press("End")
+        action("applyYear").tap()
+        expect(mode_bar).to_be_visible(timeout=20000)
+        expect(mode_bar).to_contain_text("2024")
+        action("layers").tap()
+        action("time").tap()
+        year.press("Home")
+        expect(page.locator("#yearText")).to_contain_text("2020")
+        action("close").tap()
+        expect(mode_bar).to_contain_text("2024")
+        finish_mode()
+        print("PASS: past map, overlay and return to the current map offline", flush=True)
         if errors:
             raise AssertionError(errors)
     except Exception:
