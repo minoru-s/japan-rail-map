@@ -122,7 +122,8 @@ test('全国の全系統で広域・詳細ともに終端を駅に合わせ、�
   const counts = check(net, painter)
   // 金山・大曽根 are through stops on the circular 名城線.
   // Joined passenger services remove duplicated terminals and add approach anchors.
-  assert.deepEqual(counts, [1235, 38])
+  // Separate JJ, JL, 京王新線 and 美濃赤坂線. 日暮里 joins the new JJ approach.
+  assert.deepEqual(counts, [1243, 38])
   for (const key of Object.keys(catalog).filter((k) => k.startsWith('tile'))) {
     const url = URL.createObjectURL(new Blob([bytes(key)]))
     urls[key] = url
@@ -135,7 +136,7 @@ test('全国の全系統で広域・詳細ともに終端を駅に合わせ、�
   assert.equal(messages.length, Object.keys(urls).length)
   assert.ok(messages.every((type) => type === 'dirty'))
   assert.deepEqual(check(net, painter, true), counts)
-  assert.equal(net.edges.size, 9642)
+  assert.equal(net.edges.size, 9647)
   checkOverlap(painter.net.geoms)
   for (const id of ['s7356', 's7321']) {
     const s = net.stations.get(id)
@@ -176,7 +177,6 @@ test('全国の全系統で広域・詳細ともに終端を駅に合わせ、�
     ['江ノ島線', '藤沢'],
     ['石北線', '遠軽'],
     ['上越線', '越後湯沢'],
-    ['京王線', '新宿'],
   ]) {
     const l = line(name)
     const id = l.stations.find((id) => net.stations.get(id).name === station)
