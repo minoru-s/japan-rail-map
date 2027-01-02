@@ -5,11 +5,48 @@
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
     <meta name="theme-color" content="#f8faf8" />
     <meta name="apple-mobile-web-app-title" content="シンプル路線図" />
-    <title>シンプル路線図 — 全国鉄道路線図</title>
+    <title>シンプル路線図｜日本全国の鉄道路線図・駅検索・乗りつぶし</title>
+    <meta name="description" content="日本全国の鉄道を実際の線路に沿ってたどれる無料の路線図です。駅名・路線名・列車名で検索し、乗換駅や停車駅を確認できます。乗りつぶしの記録、過去の路線図との比較、地図のオフライン保存にも対応。" />
+    <link rel="canonical" href="https://minoru-s.github.io/japan-rail-map/" />
+    <meta name="google-site-verification" content="P6Vy2BH8PwBh5zu4PFxLH1DuZQW0Y-akXWqCF7rd_i0" />
+    <meta property="og:type" content="website" />
+    <meta property="og:locale" content="ja_JP" />
+    <meta property="og:site_name" content="シンプル路線図" />
+    <meta property="og:title" content="シンプル路線図｜日本全国の鉄道路線図" />
+    <meta property="og:description" content="駅や路線を検索して、実際の線路に沿って全国の鉄道をたどれます。乗りつぶしの記録やオフライン保存にも対応。" />
+    <meta property="og:url" content="https://minoru-s.github.io/japan-rail-map/" />
+    <meta property="og:image" content="https://minoru-s.github.io/japan-rail-map/icon-512.png" />
+    <meta property="og:image:width" content="512" />
+    <meta property="og:image:height" content="512" />
+    <meta property="og:image:alt" content="シンプル路線図のアプリアイコン" />
+    <meta name="twitter:card" content="summary" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebApplication",
+        "name": "シンプル路線図",
+        "url": "https://minoru-s.github.io/japan-rail-map/",
+        "image": "https://minoru-s.github.io/japan-rail-map/icon-512.png",
+        "description": "日本全国の鉄道を実際の線路に沿って表示する路線図。駅・路線・列車の検索、乗りつぶしの記録、過去の路線図との比較、オフライン保存に対応。",
+        "inLanguage": "ja",
+        "applicationCategory": "TravelApplication",
+        "operatingSystem": "Any",
+        "browserRequirements": "JavaScript",
+        "isAccessibleForFree": true,
+        "offers": { "@type": "Offer", "price": "0", "priceCurrency": "JPY" }
+      }
+    </script>
     <link rel="manifest" href="./manifest.webmanifest" />
     <link rel="icon" type="image/png" sizes="32x32" href="./favicon.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png" />
     <link rel="stylesheet" href="./src/style.css" />
+    <noscript>
+      <style>
+        body { overflow: auto; padding: 20px; }
+        body > :not(#sheet), #privacy-setting { display: none !important; }
+        body #sheet[hidden] { display: block !important; position: static; max-height: none; box-shadow: none; }
+      </style>
+    </noscript>
   </head>
   <body>
     <canvas
@@ -44,7 +81,25 @@
     <div id="scale"></div>
     <button id="credit" data-act="about">国土数値情報・国土地理院 加工</button>
     <div id="flag" hidden>記録する区間をタップ</div>
-    <section id="sheet" aria-label="地図の詳細" hidden></section>
+    <section id="sheet" aria-label="地図の詳細" hidden>
+      <article id="guide">
+        <h1>シンプル路線図</h1>
+        <p>日本全国の鉄道を実際の線路に沿ってたどれる無料の路線図です。スマートフォンやパソコンのブラウザで使えます。</p>
+        <noscript>地図を操作するには、JavaScript を有効にして再読み込みしてください。</noscript>
+        <h2>駅や列車を探すには？</h2>
+        <p>駅名・路線名・駅番号・列車名で検索できます。「名古屋」で近鉄名古屋や名鉄名古屋も探せます。「のぞみ」などの列車名を選ぶと、代表的な停車駅を確認できます。</p>
+        <p>白い帯は同じ駅で乗り換えられる路線を、点線は徒歩で乗り換えられる駅どうしを結びます。時刻表や設備は、駅を選んで「時刻表・駅情報」から各社の公式サイトで確認できます。リンクのある駅が対象です。</p>
+        <h2>圏外でも使えますか？</h2>
+        <p>はい。通信できるうちに右上の「…」から「オフライン地図」を開き、全国版か必要な地域を保存してください。鉄道会社のサイトを見るには通信が必要です。</p>
+        <h2>乗りつぶしを記録するには？</h2>
+        <p>路線を選び「乗車を記録」で乗降駅を指定します。「…」の「乗りつぶし」で踏破率や乗った区間を確認できます。駅の訪問は駅ごとに「訪問済みにする」で記録します。</p>
+        <h2>いつの路線図ですか？</h2>
+        <p>現行版の線路と駅の位置は、<a href="https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-N02-2025.html" target="_blank" rel="noopener">2025年12月31日時点の国土数値情報（鉄道）</a>が基準です。路線名などにはそれ以降の資料も使っています。表示設定の「年代・旧線の重ね合わせ」で2020〜2024年の路線図と比較できます。</p>
+        <h2 id="privacy">プライバシー</h2>
+        <p>お気に入りと乗車・訪問記録はこのブラウザに保存します。利用状況の分析を許可した場合のみ、Google アナリティクスが Cookie を使ってアクセス数や端末の種類などを集計します。検索語、地図の座標、個人の記録は計測に含めません。<a href="https://policies.google.com/technologies/partner-sites?hl=ja" target="_blank" rel="noopener noreferrer">Google のデータ利用について</a></p>
+        <label id="privacy-setting" hidden><input type="checkbox" id="analytics-enabled" />利用状況の分析を許可する</label>
+      </article>
+    </section>
     <aside id="update-notice" aria-label="更新のお知らせ" hidden>
       <button data-act="updateDetails"><i data-i="download"></i><span role="status">更新があります</span><i data-i="chevron"></i></button>
       <button data-act="later">あとで</button>
@@ -60,6 +115,13 @@
       <footer>
         <button id="install-later">あとで</button>
         <button id="install-now">インストール</button>
+      </footer>
+    </aside>
+    <aside id="privacy-notice" aria-label="利用状況の分析" hidden>
+      <p>利用状況の分析に Google アナリティクスの Cookie を使ってもよいですか？ <button data-act="privacy">詳細</button></p>
+      <footer>
+        <button id="analytics-no">許可しない</button>
+        <button id="analytics-yes">許可する</button>
       </footer>
     </aside>
     <div id="toast" role="status" hidden></div>
