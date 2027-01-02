@@ -23,47 +23,72 @@ test('公開版の検索・共有情報と利用案内は地図の起動前か�
   assert.doesNotMatch(html, /<script\b[^>]*\bsrc="(?:https?:)?\/\//i)
 })
 
-function browser(url = site, onLine = true) {
+test('解析の案内・選択欄を出さず、説明文とアプリのインストール案内は残す', () => {
+  assert.match(html, /Google アナリティクス/)
+  assert.match(html, /id="install-notice"/)
+  assert.match(html, /id="update-notice"/)
+  for (const path of ['index.html', 'src/app.js', 'src/style.css', 'src/analytics.js']) {
+    assert.doesNotMatch(readFileSync('dist/' + path, 'utf8'),
+      /privacy-notice|privacy-setting|analytics-(?:yes|no|enabled)|利用状況の分析を許可する|同意して利用開始/)
+  }
+})
+
+function browser(url = site, previous = null) {
   const win = new EventTarget()
-  const scripts = [], saved = new Map()
+  const scripts = []
   win.top = win
-  win.navigator = { onLine }
+  win.navigator = { onLine: true }
   win.location = new URL(url + '?q=private-query#136.8977,35.166,11.63')
   win.localStorage = {
-    getItem: k => saved.get(k) ?? null,
-    setItem: (k, v) => saved.set(k, String(v)),
+    getItem: key => {
+      assert.equal(key, 'tn-analytics')
+      return previous
+    },
   }
   win.document = {
     referrer: 'https://example.org/private-path?q=secret',
     createElement: tag => ({ tag }),
     head: { append: el => scripts.push(el) },
   }
-  return { win, scripts, choose: analytics(win) }
+  return { win, scripts }
 }
 
-test('同意するまで解析を読み込まず、共有座標・検索語・参照元のパスを計測から除外する', () => {
-  const { win, scripts, choose } = browser()
-  assert.equal(scripts.length, 0)
-  choose(false)
-  assert.equal(scripts.length, 0)
-  choose(true)
-  assert.equal(scripts.length, 1)
-  assert.equal(scripts[0].src, 'https://www.googletagmanager.com/gtag/js?id=' + id)
-  const configs = win.dataLayer.filter(entry => entry[0] === 'config')
-  assert.equal(configs.length, 1)
-  assert.equal(configs[0][1], id)
-  assert.equal(configs[0][2].page_location, site)
-  assert.equal(configs[0][2].page_referrer, 'https://example.org')
-  assert.doesNotMatch(JSON.stringify(win.dataLayer), /private-query|136\.8977|private-path|secret/)
-  choose(false)
-  assert.equal(win['ga-disable-' + id], true)
+test('初回から標準ページビューを使い、検索語・座標・参照元・広告用の設定を含めない', () => {
+  for (const { win, scripts } of [browser(), browser(site + 'index.html', 'yes')]) {
+    analytics(win)
+    win.dispatchEvent(new Event('online'))
+    assert.equal(scripts.length, 1)
+    assert.equal(scripts[0].src, 'https://www.googletagmanager.com/gtag/js?id=' + id)
+    assert.equal(scripts[0].referrerPolicy, 'no-referrer')
+    const configs = win.dataLayer.filter(entry => entry[0] === 'config')
+    assert.equal(configs.length, 1)
+    assert.equal(configs[0][1], id)
+    const config = configs[0][2]
+    assert.equal(config.page_location, site)
+    assert.equal(config.page_referrer, '')
+    assert.equal(config.cookie_expires, 0)
+    assert.equal(config.allow_google_signals, false)
+    assert.equal(config.allow_ad_personalization_signals, false)
+    assert.equal(win.dataLayer.some(entry => entry[0] === 'event'), false)
+    assert.doesNotMatch(JSON.stringify(win.dataLayer), /granted|private-query|136\.8977|example\.org|secret/)
+  }
 })
 
-test('オフライン・開発環境・同じホストの別サイトでは解析を読み込まない', () => {
-  for (const { scripts, choose } of [
-    browser(site, false), browser('http://localhost:4173/'), browser('https://minoru-s.github.io/other/'),
+test('過去の拒否、ブラウザの制限、オフライン、開発環境、他サイトではタグを読み込まない', () => {
+  const offline = browser(), blocked = browser(), restricted = browser(), embedded = browser(), disabled = browser()
+  offline.win.navigator.onLine = false
+  blocked.win.navigator.globalPrivacyControl = true
+  restricted.win.localStorage.getItem = () => { throw new Error('Storage unavailable') }
+  embedded.win.top = {}
+  disabled.win['ga-disable-' + id] = true
+  for (const { win, scripts } of [
+    offline, blocked, restricted, embedded, disabled, browser(site, 'no'),
+    browser('http://localhost:4173/'), browser('https://minoru-s.github.io/other/'),
   ]) {
-    choose(true)
+    analytics(win)
+    win.navigator.onLine = true
+    win.dispatchEvent(new Event('online'))
     assert.equal(scripts.length, 0)
+    assert.equal(win.dataLayer, undefined)
   }
 })
