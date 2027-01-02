@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { gunzipSync } from 'node:zlib'
 import { esc, network } from '../src/model.js'
 import { stationResources } from '../src/official.js'
-import { badge, bindStationSheet, stationContent } from '../src/station-ui.js'
+import { badge, bindDetailSheet, stationContent } from '../src/station-ui.js'
 
 const catalog = JSON.parse(readFileSync('packs/catalog.json'))
 const net = network(JSON.parse(gunzipSync(readFileSync('packs/' + catalog.atlas.url))))
@@ -12,7 +12,7 @@ const find = (name) => net.ranked.find((s) => s.name === name)
 const guidePage = (ui) => ui.split('id="page-guide"')[1].split('<div class="station-page"')[0]
 const guide = (name) => guidePage(stationContent(net, find(name), true, false))
 
-test('駅情報を閉じるとリンクを破棄し、地図のタップで開いた次の駅にもクリックを引き継がない', (t) => {
+test('地図から開いたパネルはタップを引き継がず、リンクやボタンの直接操作だけに反応する', (t) => {
   const before = globalThis.ResizeObserver
   globalThis.ResizeObserver = class { observe() {} disconnect() {} }
   t.after(() => {
@@ -20,38 +20,53 @@ test('駅情報を閉じるとリンクを破棄し、地図のタップで開�
     else delete globalThis.ResizeObserver
   })
   const sheet = Object.assign(new EventTarget(), {
+    dataset: {},
     style: { removeProperty() {} },
     querySelector: () => ({ children: [] }),
-    querySelectorAll: (selector) => selector === 'a.guide-link' ? sheet.links : [],
+    querySelectorAll: (selector) => selector === 'a[href]' ? sheet.links : [],
     replaceChildren() { this.links = [] },
   })
-  function open() {
-    const link = { href: 'https://example.org/', removeAttribute(key) { delete this[key] } }
+  function open(mode) {
+    const link = { tag: 'a', href: 'https://example.org/', removeAttribute(key) { delete this[key] } }
+    sheet.dataset.mode = mode
     sheet.links = [link]
-    return { link, close: bindStationSheet(sheet, () => {}) }
+    return { link, close: bindDetailSheet(sheet, () => {}) }
   }
-  function send(target, type, detail = 1) {
-    sheet.closest = () => target
-    return sheet.dispatchEvent(Object.assign(new Event(type, { cancelable: true }), { detail }))
+  function send(target, type, detail = 1, props = {}) {
+    sheet.closest = (selector) => selector.split(/,\s*/).includes(target.tag) ? target : null
+    return sheet.dispatchEvent(Object.assign(new Event(type, { cancelable: true }), { detail, ...props }))
   }
-  const first = open()
-  send(first.link, 'pointerdown')
-  first.close()
-  assert.equal(first.link.href, undefined)
-  assert.equal(sheet.links.length, 0)
-
-  const { link, close } = open()
-  assert.equal(send(link, 'click'), false) // delayed click after map pointerup
-  send(link, 'pointerdown')
-  assert.equal(send(link, 'click'), true) // immediate intentional tap
-  assert.equal(send(link, 'click'), false)
-  send(link, 'pointerdown')
-  send(link, 'pointercancel')
-  assert.equal(send(link, 'click'), false)
-  send({}, 'pointerdown')
-  assert.equal(send(link, 'click'), false)
-  assert.equal(send(link, 'click', 0), true) // keyboard
-  close()
+  const actions = {
+    station: ['favorite', 'stationTab', 'visit', 'line', 'station'],
+    line: ['favorite', 'fit', 'record', 'station'],
+    choose: ['line'],
+    place: ['savePlace'],
+  }
+  for (const [mode, names] of Object.entries(actions)) {
+    const { link, close } = open(mode)
+    const buttons = [...names, 'close'].map((act) => ({ tag: 'button', dataset: { act } }))
+    for (const control of [link, ...buttons, { tag: 'summary' }]) {
+      assert.equal(send(control, 'click'), false)
+      assert.equal(send(control, 'click', 0, { pointerType: 'touch' }), false)
+      assert.equal(send(control, 'click', 0, { sourceCapabilities: { firesTouchEvents: true } }), false)
+      send(control, 'pointerdown')
+      assert.equal(send(control, 'click'), true)
+      assert.equal(send(control, 'click'), false) // one activation per press
+      send(control, 'pointerdown')
+      send(control, 'pointercancel')
+      assert.equal(send(control, 'click'), false)
+      assert.equal(send(control, 'click', 0), true) // keyboard
+    }
+    const [button] = buttons
+    send(link, 'pointerdown')
+    assert.equal(send(button, 'click'), false)
+    send(button, 'pointerdown')
+    assert.equal(send(link, 'click'), false)
+    send(link, 'pointerdown')
+    close()
+    assert.equal(link.href, undefined)
+    assert.equal(sheet.links.length, 0)
+  }
 })
 
 test('現行地図の全駅で路線・徒歩連絡・公式リンクを過不足なく表示する', () => {
