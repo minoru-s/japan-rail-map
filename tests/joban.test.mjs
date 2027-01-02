@@ -148,7 +148,8 @@ test('北柏のタップ位置は回転・拡大・詳細タイル読み込み�
       }
       const context = JSON.stringify({ z, a, detail, jj: closest.get(jj), jl: closest.get(jl) })
       assert.ok(closest.get(jl) < 0.01, context)
-      assert.ok(Number.isFinite(closest.get(jj)) && closest.get(jj) > (z - 7.1) * 0.8, context)
+      const width = (z - 7.1) * 0.68
+      assert.ok(Math.abs(closest.get(jj) / width - 1.1) < 0.02, context)
     }
   }
 })

@@ -83,6 +83,17 @@ function lane(id, stops) {
   return shifts[0]
 }
 
+// 錦糸町–新小岩 represents the standard spacing of local and rapid lines.
+const sobuSpacing = lane('jr-jo-rapid', ['s3639', 's3486']) -
+  lane('jr-jb', ['s3639', 's3635', 's3561', 's3486'])
+
+test('常磐線の快速と各駅停車は松戸の前後も総武線と同じ間隔で並ぶ', () => {
+  const rapid = lane('jr-jj', net.lines.get('jr-jj').stations.slice(4)) // 北千住–取手
+  const local = lane('jr-jl', net.lines.get('jr-jl').stations)
+  assert.equal(rapid - local, sobuSpacing)
+  assert.equal(rapid - lane('lbba340f7', ['s3260', 's3214']), sobuSpacing) // 北千住–綾瀬
+})
+
 test('近鉄奈良線と副都心線の共用駅はそれぞれの案内番号で検索できる', () => {
   for (const [id, numbers] of [
     ['l2c6e30d7', ['A03', 'A04', 'A05', 'A06']],
@@ -135,11 +146,11 @@ test('北総線の途中駅を京成の停車駅と区別し、京成高砂〜�
     net.stations.get('s3244').lines.map((l) => l.name),
     ['北総線'],
   )
-  assert.ok(lane(local.id, local.stations) - lane(access.id, shared) >= 1)
+  assert.equal(lane(local.id, local.stations) - lane(access.id, shared), sobuSpacing)
   const airport = ['s3173', 's3203']
   const main = lane('l3de85e1c', airport)
-  assert.ok(main - lane(access.id, airport) >= 1)
-  assert.ok(lane('l8727ab1e', airport) - main >= 1)
+  assert.equal(main - lane(access.id, airport), sobuSpacing)
+  assert.equal(lane('l8727ab1e', airport) - main, sobuSpacing)
 })
 
 test('ナゴヤドーム前矢田は別々にタップでき、近接時は駅名を共有し、拡大時は路線名で区別する', (t) => {
