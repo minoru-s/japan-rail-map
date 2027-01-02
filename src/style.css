@@ -120,7 +120,7 @@ header,
 #tools,
 #gps,
 #zoom,
-#dock,
+#map-mode,
 #credit,
 #scale,
 #flag {
@@ -134,7 +134,7 @@ header {
   gap: 10px;
   align-items: center;
 }
-#search, .float, .tool-group, #zoom, #dock, #flag {
+#search, .float, .tool-group, #zoom, #map-mode, #flag {
   border-radius: 100px;
   background: var(--paper);
   box-shadow: var(--shade);
@@ -142,7 +142,7 @@ header {
 /* Blur is confined to the small, floating controls. Never filter the map surface. */
 @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   @media (prefers-reduced-transparency: no-preference), not all and (prefers-reduced-transparency) {
-    #search, .float, .tool-group, #zoom, #dock, #flag {
+    #search, .float, .tool-group, #zoom, #map-mode, #flag {
       background: linear-gradient(155deg, var(--gleam), transparent 55%), var(--glass);
       -webkit-backdrop-filter: saturate(165%) blur(18px);
       backdrop-filter: saturate(165%) blur(18px);
@@ -199,38 +199,49 @@ header {
 }
 #gps {
   right: max(16px, env(safe-area-inset-right));
-  bottom: calc(var(--btm) + 91px);
+  bottom: calc(var(--btm) + 13px);
   color: var(--blue);
 }
 #gps svg { fill: currentColor; stroke-width: 1.5 }
 #gps.on { background: var(--accent); color: white }
-#dock {
-  bottom: calc(var(--btm) + 8px);
-  display: flex;
-  padding: 5px;
+#map-mode {
+  bottom: calc(var(--btm) + 13px);
   left: 50%;
   transform: translateX(-50%);
-  width: min(calc(100% - 32px), 332px);
+  display: flex;
+  align-items: center;
+  width: max-content;
+  max-width: calc(100% - 32px);
+  gap: 18px;
+  padding: 5px 5px 5px 18px;
 }
-#dock button {
-  flex: 1;
-  flex-direction: column;
-  font-size: .78rem;
-  line-height: 1.25;
-  padding: 6px 3px;
-  min-width: 0;
-  min-height: 54px;
+#map-mode-label {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-weight: 620;
+  font-size: .95rem;
+  text-wrap: balance;
+}
+#map-mode-label svg { color: var(--blue) }
+#map-mode button {
+  flex: none;
+  min-width: 64px;
+  min-height: 44px;
+  padding: 0 14px;
   border-radius: 100px;
-  font-weight: 610;
-  gap: 3px;
+  font-size: .95rem;
+  font-weight: 650;
+  background: var(--accent);
+  color: white;
 }
-#dock svg { width: 23px; height: 23px; stroke-width: 1.85 }
-#dock .active {
-  background: var(--selected);
-  color: var(--blue);
-  font-weight: 720;
+@media (max-width: 600px) {
+  #map-mode:not([hidden]) ~ :is(#gps, #scale) { bottom: calc(var(--btm) + 80px) }
 }
-#dock .active svg { stroke-width: 2.25 }
+@media (max-width: 360px) {
+  #map-mode { gap: 10px; padding-left: 13px }
+  #map-mode-label { font-size: .88rem; gap: 6px }
+}
 .primary { background: var(--accent); color: white }
 #credit {
   font-size: 10px;
@@ -247,8 +258,8 @@ header {
   inset: -11px 0 0;
 }
 #scale {
-  left: 16px;
-  bottom: calc(var(--btm) + 91px);
+  left: max(16px, env(safe-area-inset-left));
+  bottom: calc(var(--btm) + 13px);
   border: solid var(--fg);
   border-width: 0 1.5px 1.5px;
   text-align: center;
@@ -600,6 +611,19 @@ input[type='range'] {
 .switch.on:after {
   margin-left: 18px;
 }
+.ride-intro {
+  margin: 0 0 14px;
+  padding: 12px 16px 4px;
+  border-radius: 16px;
+  background: var(--soft);
+}
+.ride-intro p { margin: 4px 0 0; color: var(--secondary) }
+.ride-search { min-height: 44px; color: var(--blue); font-weight: 600 }
+.ride-search svg { width: 18px; height: 18px }
+#sheet[data-mode="stats"] [data-act="rideMap"] {
+  padding: 5px 2px 12px;
+  margin-bottom: 12px;
+}
 .card {
   padding: 14px;
   border-radius: 16px;
@@ -665,18 +689,6 @@ progress {
   #sheet.search {
     top: 24px;
   }
-  #dock {
-    bottom: 24px;
-    width: auto;
-  }
-  #dock button {
-    font-size: 14px;
-    padding: 0 18px;
-    flex: none;
-    flex-direction: row;
-    min-height: 46px;
-    gap: 7px;
-  }
   #flag {
     left: 50%;
     transform: translateX(-50%);
@@ -684,7 +696,7 @@ progress {
   }
 }
 @media (max-width: 740px) {
-  body.panel #dock,
+  body.panel #map-mode,
   body.panel #scale,
   body.panel #gps {
     visibility: hidden;
@@ -1155,12 +1167,12 @@ progress {
   body.panel #gps { bottom: 61px }
 }
 @media (min-width: 741px) and (max-width: 1170px) {
-  body.panel #dock { visibility: hidden }
+  body.panel #map-mode { visibility: hidden }
 }
 .station-list .row:active { background-color: var(--ice) }
 @media (prefers-reduced-motion: no-preference) {
   button, a.row { transition: transform .16s ease, color .15s, background-color .15s }
-  #dock button:active, .bar button:active, .visit-action button:active, .chip:active, #search:active {
+  #map-mode button:active, .bar button:active, .visit-action button:active, .chip:active, #search:active {
     transform: scale(.965);
   }
   #sheet:not([hidden]) { animation: present-sheet .2s cubic-bezier(.22,.8,.22,1) }
@@ -1172,7 +1184,7 @@ progress {
 @media (prefers-contrast: more) {
   :root { --muted: var(--fg); --secondary: var(--fg); --stroke: var(--fg) }
   :focus-visible { outline-width: 4px }
-  .station-tabs [aria-selected=true], #dock .active { box-shadow: inset 0 0 0 2px currentColor }
+  .station-tabs [aria-selected=true], #map-mode button { box-shadow: inset 0 0 0 2px currentColor }
 }
 
 /* A pending update remains easy to find after dismissing the notice. */
@@ -1240,6 +1252,7 @@ body.panel #update-notice { display: none }
   box-shadow: var(--shade);
 }
 body.panel #install-notice,
+#map-mode:not([hidden]) ~ #install-notice,
 #flag:not([hidden]) ~ #install-notice,
 #update-notice:not([hidden]) ~ #install-notice { display: none }
 #install-notice > div {
