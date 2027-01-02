@@ -152,3 +152,15 @@ test('北柏のタップ位置は回転・拡大・詳細タイル読み込み�
     }
   }
 })
+
+test('旧オフライン案内の日暮里〜取手の緑色指定を各駅停車に引き継がない', () => {
+  // Reproduce the edge-level override emitted by the pre-split branding module.
+  const atlas = load('atlas')
+  const original = atlas.lines.find((l) => l.id === north.id)
+  for (const e of original.edges.slice(0, 20)) e.color = jj.color
+  const { lines } = paintData(network(atlas))
+  for (const service of [jj, jl]) {
+    const l = lines.find((line) => line.id === service.id)
+    assert.ok(l.edges.filter((e) => e.key).every((e) => (e.color || l.color) === service.color))
+  }
+})
