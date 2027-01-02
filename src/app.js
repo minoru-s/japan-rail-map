@@ -1,5 +1,6 @@
 import { updateManager } from './updates.js'
 import { installNotice } from './install.js'
+import { analytics } from './analytics.js'
 import {
   passengerOperator, operatorDetail, operatorLabels, routeName, lineSubtitle, hasSkytreeSection,
 } from './passenger-names.js'
@@ -35,7 +36,8 @@ import {
 } from './model.js'
 document.querySelectorAll('[data-i]').forEach((el) => (el.outerHTML = icon(el.dataset.i)))
 const $ = (q) => document.querySelector(q),
-  sheet = $('#sheet')
+  sheet = $('#sheet'),
+  guide = $('#guide')
 const installer = installNotice($('#install-notice'), showInstallSteps)
 function read(key, fallback) {
   try {
@@ -233,12 +235,16 @@ function showMap({ riding = false, year = 2025, past, overlay = false } = {}) {
 }
 const scaleBar = $('#scale'),
   compass = $('#north')
-let scaleWidth, scaleDistance, compassAngle
+let scaleWidth, scaleDistance, compassAngle, analyticsReady = false
 const metersPerPixel = (lat, k) => (111319 * Math.cos((lat * Math.PI) / 180)) / k
 function emit(event, value) {
   if (event === 'ready') {
     $('#load').hidden = true
     installer.ready()
+    if (!analyticsReady) {
+      analyticsReady = true
+      analytics()
+    }
     return
   }
   if (event === 'draw') {
@@ -924,7 +930,7 @@ function menu() {
       row('offline', '', 'オフライン地図', updates.available ? '更新があります' : '全国・地域別・過去年の保存と削除', icon('download')) +
       row('share', '', 'この場所を共有', '', icon('share')) +
       row('backup', '', '個人記録のバックアップ', '', icon('train')) +
-      row('about', '', 'データと出典', '収録範囲・注意事項', icon('info')),
+      row('about', '', '使い方・データと出典', 'プライバシー・収録範囲・注意事項', icon('info')),
     '',
     '',
     '日本全国の鉄道路線図',
@@ -1094,8 +1100,8 @@ function gps() {
 function about() {
   panel(
     'about',
-    'シンプル路線図　β',
-    para(
+    '使い方・データと出典',
+    '<h3>収録範囲と注意事項（ベータ版）</h3>' + para(
       '線路・駅の位置の基準日 ' +
         net.date +
         ' ／ ' +
@@ -1107,9 +1113,7 @@ function about() {
       para(
         '路線名や運行区間は各社の旅客案内に合わせて一部調整しています。駅番号や停車駅などの案内には基準日より後の資料も使っています。駅の順序・色・乗換・県名には推定を含みます。運休、直通、列車の停車駅や訪問先は各社の公式案内でご確認ください。',
       ) +
-      para(
-        '白い帯は同じ駅の各路線の停車位置を、点線は別の駅への徒歩乗換を結びます。どちらも実際の歩行経路とは異なります。',
-      ) +
+      para('乗換の記号や点線は実際の歩行経路とは異なります。') +
       para(
         '営業キロ未収録の区間は距離と踏破率の対象外。JRの駅間距離は補助資料による暫定値を含みます。駅訪問は手動です。個人の記録はこのブラウザ内に保存されます。',
       ) +
@@ -1121,6 +1125,7 @@ function about() {
       '<p>JR在来線の暫定営業キロは日本語版ウィキペディアの各記事を基にシンプル路線図が加工しました（<a href="https://creativecommons.org/licenses/by-sa/4.0/deed.ja">CC BY-SA 4.0</a>）。各記事の版と執筆者へのリンクは出典の詳細に掲載しています。</p>' +
       '<a class="row" href="./sources.txt" target="_blank">出典と収録範囲の詳細 ↗</a>',
   )
+  body().prepend(guide)
 }
 function gpsShare() {
   const v = t.view,
@@ -1197,6 +1202,11 @@ const handlers = {
   layers,
   gps,
   about,
+  privacy: () => {
+    about()
+    $('#privacy').scrollIntoView({ block: 'start' })
+    $('#analytics-enabled').focus({ preventScroll: true })
+  },
   offline,
   backup,
   share: gpsShare,
