@@ -65,9 +65,61 @@ test('全国の収録系統に参照先があり、駅別リンク・番号は�
     if (s.lines.some((l) => l.numbers?.[s.id])) numbered++
     if (resources.some((r) => r.direct)) direct++
   }
-  assert.ok(numbered >= 5219 && direct >= 8399)
+  assert.ok(numbered >= 5219 && direct >= 8516)
   assert.ok(lines.filter((l) => l.brand).length >= 539)
   assert.ok(!JSON.stringify(paintData(net)).includes('https://'))
+})
+
+test('路線案内に一駅だけのページを流用しない。全駅が同一ページ内のときは許容する', () => {
+  for (const l of lines) {
+    const pages = Object.values(l.links)
+    if (pages.includes(l.guide)) {
+      assert.ok(pages.every((url) => url.split('#')[0] === l.guide), l.operator + l.name)
+    }
+  }
+  assert.equal(net.lines.get('l5b5196ca').guide, 'https://www.yurikamome.co.jp/station-timetable/search.html')
+  assert.equal(net.lines.get('l732999af').guide, 'https://www.manyosen.co.jp/ride/')
+  assert.equal(net.lines.get('lbd774ec3').guide, 'https://www.meitetsu.co.jp/train/station_info/index.html')
+  // 岡山駅前は東山行きと清輝橋行きで別のPDF。両方を選べる一覧へ。
+  assert.equal(stationResources(net.stations.get('s7337'))[0].url, 'https://okayama-kido.co.jp/tram/route-map/')
+})
+
+test('函館市電は全4区間が公式の路線案内、26電停が各電停の時刻表を開く', () => {
+  const tram = lines.filter((l) => l.operator === '函館市')
+  assert.equal(tram.length, 4)
+  const stops = new Set()
+  for (const l of tram) {
+    assert.equal(l.guide, 'https://www.city.hakodate.hokkaido.jp/docs/2014012100267/')
+    for (const id of l.stations) {
+      const number = l.numbers[id].slice(-2)
+      const url = 'https://icas.hakodatecitytram.com/time/T/' + number + '.html'
+      assert.equal(l.links[id], url)
+      const resources = stationResources(net.stations.get(id)).filter((r) => r.operator === '函館市電')
+      assert.deepEqual(resources.map((r) => r.url), [url])
+      stops.add(url)
+    }
+  }
+  assert.equal(stops.size, 26)
+})
+
+test('松浦鉄道と長崎電気軌道は公式の駅別時刻表へ。野中の個別IDと市役所の系統を区別する', () => {
+  const matsuura = net.lines.get('ledf95dc1')
+  assert.equal(matsuura.guide, 'https://matutetu.com/pages/920/')
+  assert.equal(Object.keys(matsuura.links).length, 57)
+  assert.equal(matsuura.links[station(matsuura, '野中').id], 'https://matutetu.com/pages/565/')
+  const tram = lines.filter((l) => l.operator === '長崎電気軌道')
+  const urls = new Set()
+  for (const l of tram) {
+    assert.equal(l.guide, 'https://www.naga-den.com/pages/9')
+    for (const id of l.stations) {
+      assert.match(l.links[id], /^https:\/\/www\.naga-den\.com\/pages\/\d+\/$/)
+      urls.add(l.links[id])
+    }
+  }
+  assert.equal(urls.size, 39)
+  const cityHall = station(net.lines.get('l1a975e3e'), '市役所')
+  assert.deepEqual(stationResources(cityHall).map((r) => r.url).sort(),
+    ['https://www.naga-den.com/pages/1434/', 'https://www.naga-den.com/pages/1440/'])
 })
 
 test('名古屋、東京、北陸、四国の駅番号を検索し、異なる事業者と時刻表を区別する', () => {
