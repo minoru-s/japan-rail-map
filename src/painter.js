@@ -240,12 +240,13 @@ function stationLevels(stations) {
 
 // Sparse overview paths can have just two vertices. Give a parallel
 // section room to separate even when both ends converge at a station.
+const taperFraction = 0.14
 function trackGeometry(e, path) {
   let p = displayPath(e, path)
   if (e.taper && p.length <= 8) {
     const pts = p.slice(0, 2)
     for (let i = 2; i < p.length; i += 2) {
-      for (const f of [0.14, 0.86]) {
+      for (const f of [taperFraction, 1 - taperFraction]) {
         if (f < 0.5 ? i !== 2 || !(e.taper & 1) : i !== p.length - 2 || !(e.taper & 2)) continue
         pts.push(p[i - 2] + (p[i] - p[i - 2]) * f, p[i - 1] + (p[i + 1] - p[i - 1]) * f)
       }
@@ -253,7 +254,13 @@ function trackGeometry(e, path) {
     }
     p = pts
   }
-  return prep(p)
+  const geo = prep(p)
+  if (e.offset && (e.taper || e.startStop || e.endStop)) {
+    // Cache the projected length once per shape, including detail tile replacements.
+    const { xy } = geo
+    geo.taperLength = taperFraction * Math.hypot(xy.at(-2) - xy[0], xy.at(-1) - xy[1])
+  }
+  return geo
 }
 
 function prepare({ lines, ranked, walks = [] }) {
@@ -282,6 +289,7 @@ function prepare({ lines, ranked, walks = [] }) {
           const s = stations.get(id)
           if (!s.lines.includes(l)) continue
           ;(s.approaches ??= []).push(e)
+          if (e.offset) s.hasOffset = true
           const i = e.a === id ? 0 : e.geo.xy.length - 2
           // Cull by all stop positions, even when the representative station
           // coordinate is entirely outside the canvas at high zoom.
@@ -548,9 +556,11 @@ export class MapPainter {
       tags = []
     const groups = new Map()
     const offsetScale = width * clamp((z - 7.5) / 2, 0, 1)
+    // A fixed 24px ramp at each end would collapse short parallel sections.
+    const rampFor = (geo) => geo.taperLength ? clamp(geo.taperLength * k, 3, 24) : 24
     // Project stops with the same rotation, service offsets and terminal
     // taper as the rendered polyline, including approaches beyond the frame.
-    const vertex = (e, xy, i, offset) => {
+    const vertex = (e, xy, i, offset, ramp) => {
       let [x, y] = P(xy[i], xy[i + 1])
       if (offset) {
         const i0 = Math.max(0, i - 2),
@@ -561,17 +571,18 @@ export class MapPainter {
         // Parallel services meet at the terminal marker.
         let shift = offset
         if (e.startStop || e.taper & 1)
-          shift *= Math.min(1, (Math.hypot(xy[i] - xy[0], xy[i + 1] - xy[1]) * k) / 24)
+          shift *= Math.min(1, (Math.hypot(xy[i] - xy[0], xy[i + 1] - xy[1]) * k) / ramp)
         if (e.endStop || e.taper & 2)
-          shift *= Math.min(1, (Math.hypot(xy[i] - xy.at(-2), xy[i + 1] - xy.at(-1)) * k) / 24)
+          shift *= Math.min(1, (Math.hypot(xy[i] - xy.at(-2), xy[i + 1] - xy.at(-1)) * k) / ramp)
         x -= (shift * (ux * si + uy * co)) / d
         y += (shift * (ux * co - uy * si)) / d
       }
       return [x, y]
     }
+    // Use identical geometry for station dots and lines during gestures.
+    const geometry = (e) => (z <= 7 || coarse) && e.overview ? e.overview : e.geo
     for (const e of net.geoms) {
-      // At national scale the overview vertices are about one CSS pixel apart.
-      const geo = (z <= 7 || coarse) && e.overview ? e.overview : e.geo
+      const geo = geometry(e)
       if (!inside(geo) || !t.kinds.includes(e.line.kind)) continue
       const l = e.line,
         selected = t.service ? t.service.keys.has(e.key) : l === t.selected,
@@ -604,7 +615,8 @@ export class MapPainter {
       if (!groups.has(key)) groups.set(key, { ink, thick, order, path: new Path2D() })
       const group = groups.get(key),
         xy = geo.xy,
-        offset = (e.offset || 0) * offsetScale
+        offset = (e.offset || 0) * offsetScale,
+        ramp = rampFor(geo)
       const pts = []
       for (let i = 0; i < xy.length; i += 2) {
         if (
@@ -614,7 +626,7 @@ export class MapPainter {
           !offset
         )
           continue
-        const [x, y] = vertex(e, xy, i, offset)
+        const [x, y] = vertex(e, xy, i, offset, ramp)
         if (i === 0) group.path.moveTo(x, y)
         else group.path.lineTo(x, y)
         if (!coarse) pts.push(x, y)
@@ -691,16 +703,18 @@ export class MapPainter {
       if (positions.has(s)) return positions.get(s)
       const [x, y] = P(s.lon, s.y)
       const points = []
-      if (z > 10.9 && s.approaches) {
+      if (s.approaches && (z > 10.9 || (offsetScale && s.hasOffset))) {
         for (const e of s.approaches) {
           if (!t.kinds.includes(e.line.kind)) continue
           if (service && serves(s) && !service.keys.has(e.key)) continue
-          const xy = e.geo.xy
+          const geo = geometry(e)
+          const xy = geo.xy
           const [u, v] = vertex(
             e,
             xy,
             e.a === s.id ? 0 : xy.length - 2,
             (e.offset || 0) * offsetScale,
+            rampFor(geo),
           )
           if (!points.some(([a, b]) => (a - u) ** 2 + (b - v) ** 2 <= 4)) points.push([u, v])
         }

@@ -552,14 +552,15 @@ function fitService() {
     sheet.getBoundingClientRect().height)
 }
 function distanceSummary(keys) {
+  const segment = (key) => present.edges.get(key) || present.legacyEdges?.get(key)
   let distance = 0, unknown = 0
   for (const key of keys) {
-    const value = present.edges.get(key)?.km
+    const value = segment(key)?.km
     if (value > 0) distance += Math.round(value * 10)
     else unknown++
   }
   return keys.length + '区間　' + (unknown === keys.length ? '営業キロ未収録'
-    : (keys.some((key) => present.edges.get(key)?.kmProvisional) ? '暫定 ' : '') + km(distance) + ' km' + (unknown ? '（ほか' + unknown + '区間は未集計）' : ''))
+    : (keys.some((key) => segment(key)?.kmProvisional) ? '暫定 ' : '') + km(distance) + ' km' + (unknown ? '（ほか' + unknown + '区間は未集計）' : ''))
 }
 function serviceRecord() {
   const item = t.service

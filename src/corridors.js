@@ -3,9 +3,19 @@
 export function joinPaths(parts) {
   const path = []
   for (const [p, reverse] of parts) {
+    // A bypass can run to an intermediate station and back along the
+    // same spur in the atlas (京王線 at 幡ヶ谷). Cancel only exact reversals
+    // across the join, never a turn within a single source shape.
+    let seam = true
     for (let j = 0; j < p.length; j += 2) {
       const i = reverse ? p.length - 2 - j : j
-      if (path.at(-2) !== p[i] || path.at(-1) !== p[i + 1]) path.push(p[i], p[i + 1])
+      if (path.at(-2) === p[i] && path.at(-1) === p[i + 1]) continue
+      if (seam && path.at(-4) === p[i] && path.at(-3) === p[i + 1]) {
+        path.length -= 2
+        continue
+      }
+      seam = false
+      path.push(p[i], p[i + 1])
     }
   }
   return path
@@ -261,6 +271,25 @@ export function separateServices(lines) {
     track(one, -0.62, ...ids)
     track(two, 0.62, ...ids)
   }
+  // JJ passes 鶯谷, 綾瀬 and each JL-only platform. Distinct geometry
+  // and boarding stops are retained in both directions, even for shared pairs.
+  if (lines.has('jr-jl')) {
+    track('jr-jj', 1.18, 's3505', 's3417')
+    track('jr-jj', 1.18, 's3363', 's3260', 's3136')
+    track('jr-jj', 0.83, ...lines.get('jr-jj').stations.slice(5))
+    track('jr-jl', -0.83, ...lines.get('jr-jl').stations)
+    track('l8bd369d0', -1.18, 's3363', 's3260') // 日比谷線・つくばエクスプレス・JJ
+    track('lbba340f7', -0.78, 's3260', 's3214') // 北千住–綾瀬 C18–C19
+  }
+  if (lines.has('jr-mino-akasaka')) {
+    track('laf753565', -1.55, 's4923', 's4914') // 大垣–垂井
+    track('laf753565', -1.55, 's4923', 's4934') // 新垂井経由
+  }
+  if (lines.has('keio-new')) {
+    const stops = lines.get('keio-new').stations
+    track('l5959054b', 0.77, stops[0], stops.at(-1))
+    track('keio-new', -0.77, ...stops)
+  }
   if (lines.has('jr-takarazuka')) pair('jr-kobe', 'jr-takarazuka', 's7068', 's7009', 's6918')
   if (lines.get('l5af6b9d7')?.branchAt)
     pair('l16227e20', 'l5af6b9d7', 's7356', 's7402', 's7423', 's7452', 's7483', 's7517')
@@ -354,8 +383,132 @@ export function separateServices(lines) {
   track('l118272dd', -1.18, 's9759', 's9761') // 辛島町–西辛島町
   track('lef99ed34', 1.18, 's1373', 's1355') // 福島–卸町
   // Return to the unshifted path at the end of a parallel section.
+  // Neighbouring platforms can collapse onto the same screen pixels
+  // even where the two geographic polylines share no exact vertices.
+  track('l437a2686', -1.2, 's251', 's242', 's235') // 狸小路は札幌市電のみ
+  track('ld323a781', -0.72, 's255', 's269') // 白石–厚別
+  track('lc1e1657c', 0.72, 's255', 's266', 's278') // 平和は千歳線のみ
+  track('lda513245', 1.15, 's873', 's868') // 薬師堂–羽後本荘
+  track('lfa0b4cb6', 1.18, 's1207', 's1204', 's1200') // 太子堂
+  track('lfd0ca16e', 1.18, 's1489', 's1479', 's1458') // 北長岡
+  track('l34c2fa25', -1.85, 's1836', 's1827', 's1816', 's1808', 's1801', 's1792', 's1784', 's1777') // 中滑川–新魚津
+  track('lfd0ca16e', -1.18, 's2096', 's2074', 's2060') // 今井
+  // 新幹線の通過駅が連続する東北本線の並行区間
+  track('lfa0b4cb6', 1.18, 's2407', 's2309', 's2277')
+  track('lfa0b4cb6', -1.18, 's2225', 's2183')
+  track('lfa0b4cb6', 1.18, 's1737', 's1720', 's1705')
+  track('lfa0b4cb6', 1.18, 's1334', 's1323')
+  track('l76fa7cd5', -1.2, 's2191', 's2177', 's10174', 's2160', 's2139', 's2124', 's2093') // IRいしかわ
+  track('ld33ede9c', -1.18, 's2412', 's2397', 's2384') // 東小諸
+  track('l9516a7cc', -1.18, 's2677', 's2685', 's2688') // 新福井
+  track('lffed8dd9', -1.18, 's3917', 's3906', 's3867') // 善光寺–甲府
+  // 東京メトロ・都営・横浜市営
+  pair('l39ddf77f', 'l0ae5448c', 's3657', 's3651') // 九段下–神保町
+  pair('l556092c1', 'l0758bd66', 's4380', 's4353') // センター南–センター北
+  track('lf2c39f4f', 0.7, 's3922', 's3883', 's3834', 's3812', 's3788') // 外苑前は銀座線のみ
+  track('l0ae5448c', -0.7, 's3922', 's3883', 's3812', 's3782')
+  track('l1363aa81', -0.65, 's3529', 's3595') // 春日–飯田橋
+  track('lb6303e02', -0.65, 's3595', 's3542') // 飯田橋–後楽園（逆向き）
+  track('l33d741b1', -1.18, 's3802', 's3719') // 二重橋前
+  track('l689e4c18', -1.18, 's3443', 's3468', 's3490') // 鬼子母神前
+  track('l1363aa81', 1.7, 's3743', 's3775') // 代々木–国立競技場
+  track('l94fdc186', 1.18, 's3837', 's3847') // 代々木八幡–代々木上原
+  // 大宮・池袋・新宿・幕張・横浜
+  track('jr-ja', 1.18, 's3155', 's3130', 's3107', 's3072', 's3052', 's3044', 's3006', 's2995', 's2975', 's2951', 's2938', 's2914')
+  track('l62b20aef', -1.18, 's2914', 's2881', 's2857', 's2844', 's2835', 's2824', 's2812', 's2802', 's2787', 's2770', 's2756', 's2747', 's2742')
+  track('la936b6c6', 1.18, 's2914', 's2887', 's2876')
+  track('l94ca2a68', -1.22, 's3390', 's3315')
+  track('leb6c8e72', 1.72, 's3648', 's3508')
+  track('l3a75c9ae', 1.75, 's3814', 's3913')
+  track('jr-jo', -3, 's4297', 's4235', 's4095', 's3872') // 武蔵小杉–新橋
+  track('jr-jt', -1.82, 's3766', 's3872') // 有楽町は通過
+  track('l6b423752', -2.4, 's3766', 's4095') // 東海道新幹線は東海道線の海側
+  track('lf809daa9', -2, 's3064', 's3043') // 馬橋–幸谷は常磐線各駅停車の外側
+  track('la99a0b95', 1.9, 's3164', 's3146') // 松戸線は北総・スカイアクセスの外側
+  // 京急はJR各線の海側、相鉄は山側。
+  track('l3f7defcb', -2.25, 's4506', 's4520', 's4538', 's4560', 's4569', 's4579', 's4598', 's4612', 's4633')
+  track('l11c3027d', 1.7, 's4633', 's4653', 's4669', 's4668')
+  // 東海・近畿
+  track('laf753565', 1.18, 's6746', 's6823', 's6867') // 愛野
+  track('laf753565', -1.18, 's6002', 's6085', 's6128') // 東静岡
+  track('ldb168cb5', 1.18, 's5953', 's5941', 's5935') // 桜橋
+  track('l0e968e16', 1.18, 's6520', 's6528') // 蒲郡競艇場前–蒲郡
+  track('laf753565', -1.18, 's5770', 's5712') // 大高–笠寺
+  track('lc1ebe155', 1.18, 's5605', 's5551', 's5521', 's5457') // 山王
+  track('lc1ebe155', -1.18, 's5109', 's5058', 's5039') // 今伊勢
+  track('l68c173d2', -1.18, 's5428', 's5357', 's5316') // 豊郷
+  track('l68c173d2', 1.18, 's5201', 's5176') // ひこね芹川–彦根
+  track('lea2e37fa', -1.18, 's6383', 's6369', 's6330') // 上牧–大山崎
+  track('l6f50ff43', 1.18, 's5124', 's5097', 's5054') // 福知山市民病院口
+  track('lf89cef35', 1.18, 's7067', 's7120') // 春日野道–神戸三宮
+  track('l2ddb042b', 1.18, 's7496', 's7504', 's7511', 's7512') // 山陽塩屋–山陽垂水
+  track('l2ddb042b', 1.7, 's7492', 's7474', 's7444', 's7437', 's7429') // 舞子公園–山陽明石
+  track('l88fc79d2', -1.18, 's5915', 's5923') // トロッコ嵯峨–トロッコ嵐山
+  track('lb526f646', 1.18, 's5511', 's5518', 's5529') // 烏森
+  track('l9cf9c73a', 1.18, 's6137', 's6121', 's6093') // 鳥羽街道
+  track('l2c6e30d7', 1.18, 's7122', 's7138', 's7112') // 東生駒
+  track('l8ff4e50e', -1.18, 's6911', 's6836') // 新大阪–南吹田
+  track('l8ff4e50e', -0.7, 's7523', 's7535') // 新加美–久宝寺
+  track('jr-yamatoji', 0.7, 's7524', 's7535')
+  track('lec0a921a', 1.18, 's7487', 's7460', 's7447') // 阿倍野
+  track('lb07e63cb', -0.82, 's7296', 's7305', 's7312', 's7306') // 千日前線・近鉄・阪神
+  track('lb456f660', 0.82, 's7308', 's7317', 's7323')
+  track('l9b5590d8', 0.82, 's7294', 's7308')
+  // 中国・四国・九州
+  track('lba82ebeb', -1.18, 's7173', 's7186') // 東岡山–高島
+  track('lba82ebeb', -1.18, 's7850', 's7862') // 東福山–福山
+  pair('l6f9130ae', 'l0c165fd8', 's8048', 's8043') // 紙屋町東–紙屋町西
+  track('l9989a3fd', 1.18, 's8086', 's8078', 's8067') // 高須
+  track('l9989a3fd', 1.18, 's8132', 's8130', 's8124', 's8111') // 井口
+  track('l9989a3fd', 1.18, 's8184', 's8170') // 地御前–JA広島病院前
+  track('l84c07afd', -1.18, 's8547', 's8549') // 周防花岡–生野屋
+  track('l96f43aaf', 1.18, 's9159', 's9165', 's9171') // 朝倉神社前
+  track('lb819ee48', -1.15, 's9353', 's9383') // 肥前旭–久留米
+  track('le1dd3e95', -1.18, 's8958', 's8947', 's8936') // 西鉄千早
+  track('l0e910f5e', 1.18, 's9640', 's9648', 's9656') // 竹松–諏訪
+  track('l9ef3657f', -0.76, 's9609', 's9608', 's9601', 's9597') // 新栄町は西鉄のみ
+  track('lb819ee48', 0.76, 's9609', 's9600')
+  track('lb819ee48', 1.15, 's9430', 's9463', 's9505', 's9546') // 西牟田
+  track('lb819ee48', -1.15, 's9785', 's9815', 's9837', 's9848') // 西熊本
+  track('leae86b71', -1.18, 's10064', 's10062', 's10061', 's10059') // 鹿児島市電
+  // Close parallel services still obscured at city scale.
+  track('lab85a1bc', 2.4, 's1373', 's1367', 's1365') // 福島–美術館図書館前
+  track('l2fb6773a', -1.18, 's1666', 's1663') // 糸魚川–えちご押上ひすい海岸
+  track('le19e5d97', -1.18, 's2579', 's2584', 's2589') // 石原–熊谷
+  track('l4fcf1955', 1.18, 's2688', 's2714') // 福井–越前花堂
+  track('l7926e8da', 1.18, 's3321', 's3328') // 桜台–練馬
+  track('l3976d80a', -1.18, 's3328', 's3305') // 練馬–豊島園
+  track('jr-ju', 2.3, 's3505', 's3278') // 上野–尾久
+  track('jr-jy', -1.18, 's3700', 's3743') // 新宿–代々木
+  track('jr-jc', 1.72, 's3728', 's3700') // 四ツ谷–新宿
+  track('leabde099', 2.5, 's3766', 's3505', 's2914') // 東京–大宮
+  track('l70fc1384', 1.18, 's4086', 's4116') // 京王永山–京王多摩センター
+  track('l558efbcc', 1.18, 's4183', 's4166') // 上大月–大月
+  track('l3a75c9ae', -1.18, 's4194', 's4176') // 千葉中央–京成千葉
+  track('ld2bb6a67', -1.18, 's4373', 's4382') // 天空橋–羽田空港第3ターミナル
+  track('l9721c360', -1.18, 's4828', 's4832') // 新那加–新加納
+  track('l9721c360', -1.18, 's4838', 's4830') // 新鵜沼–鵜沼宿
+  track('l24308cd8', -1.18, 's4940', 's4936') // 電鉄出雲市–出雲科学館パークタウン前
+  track('labff3b38', 1.18, 's5215', 's5208') // 小田原–緑町
+  track('l1508cb2e', 1.18, 's5702', 's5685') // 来宮–熱海
+  track('lb526f646', 1.18, 's5776', 's5812') // 桑名–益生
+  track('lb526f646', 1.18, 's6905', 's6998') // 津–津新町
+  track('lc9f66b6c', 1.8, 's7395', 's7430', 's7439') // 大国町–天王寺
+  track('l32e791ca', -1.18, 's7450', 's7427', 's7399') // 今池–恵美須町
+  track('lba82ebeb', 1.18, 's8002', 's7998') // 新白島–横川
+  track('l3d1b66da', -1.18, 's8060', 's8037') // 本通–県庁前
+  track('lb819ee48', -1.18, 's8684', 's8679') // 小倉–西小倉
+  track('lc9000fb2', 1.18, 's8705', 's8704') // 熊西–西黒崎
+  track('l1be0aed8', 1.18, 's8864', 's8860') // 南直方御殿口–直方
+  track('lb819ee48', -1.75, 's9033', 's9090') // 博多–竹下
+  track('lc575776b', -1.18, 's9730', 's9721') // 坪井川公園–北熊本
+  track('l9058f70c', 1.18, 's9808', 's9806') // 平和公園–大橋
+  track('lfd4fa157', 1.18, 's10076', 's10075', 's10074') // 宇宿一丁目–南鹿児島駅前
+  track('ld8fac3db', 1.18, 's9638', 's9785', 's9869') // 新玉名–新八代
   for (const e of changed) {
-    const merge = (id) => !e.line.adj.get(id).some((other) => other.key !== e.key && other.offset)
+    const merge = (id) =>
+      (e.line.id === 'laf753565' && id === 's4923') ||
+      !e.line.adj.get(id).some((other) => other.key !== e.key && other.offset)
     e.taper = (merge(e.a) ? 1 : 0) | (merge(e.b) ? 2 : 0)
   }
 }

@@ -4,19 +4,13 @@ import { stationResources } from './official.js'
 import { stationStyle } from './branding.js'
 import { icon } from './icons.js'
 
-// One 常磐線 shape serves both the rapid and local trains. The number
-// identifies the service even at the boundary with the blue intercity line.
-// https://www.jreast.co.jp/map/pdf/map_tokyo.pdf (22, 23)
-const jobanBadgeColors = { JJ: '#00c18a', JL: '#a8a49e' }
-
 // Preserve every number on shared platforms, including line-specific badge colors.
 export function badge(l, id) {
   const { color, code } = stationStyle(l, id)
   const numbers = (l.numbers?.[id] || code || '').split('・')
   return numbers.map((text) => {
-    const joban = l.operator === '東日本旅客鉄道' && l.name === '常磐線'
     const section = l.brand?.sections.find((s) => s.code && text.startsWith(s.code))
-    const ink = (joban && jobanBadgeColors[text.slice(0, 2)]) || section?.color || color
+    const ink = section?.color || color
     const shape = !text ? 'dot' : l.solidBadge ? 'solid' : code?.length === 1 && text.length <= 3 ? 'circle' : ''
     return '<em class="badge ' + shape + '" style="--line:' + h(ink) + '">' + h(text) + '</em>'
   }).join('')
