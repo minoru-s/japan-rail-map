@@ -1202,11 +1202,6 @@ const handlers = {
   layers,
   gps,
   about,
-  privacy: () => {
-    about()
-    $('#privacy').scrollIntoView({ block: 'start' })
-    $('#analytics-enabled').focus({ preventScroll: true })
-  },
   offline,
   backup,
   share: gpsShare,
