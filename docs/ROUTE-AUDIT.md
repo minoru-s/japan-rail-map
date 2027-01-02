@@ -1,12 +1,12 @@
 # 全国の旅客案内と駅情報の照合記録
 
-2026年12月31日確認。地図の基準日は 2025-12-31。本アプリで収録している176事業者、604系統が対象。索道やBRTなど、もともと収録のない路線は母数に含めない。
+2026年12月31日確認。2027年1月2日に常磐線・京王線・美濃赤坂線の区分を更新。地図の基準日は 2025-12-31。本アプリで収録している176事業者、608系統が対象。索道やBRTなど、もともと収録のない路線は母数に含めない。
 
 |項目|件数|判定方法|
 |---|---:|---|
-|旅客案内の名称・運行区間|535 / 604 系統|事業者の駅一覧、路線図、時刻表等と名称・主な区間を突き合わせた。種別別停車駅、臨時列車、全列車の直通先までは対象外。|
-|区間・名称を要確認|69 系統|営業上の区分と案内系統が異なる箇所、移転や廃止などの時点差、区間を確定できない箇所。下表に理由を記載。|
-|色の出典あり|539 / 604 系統|各社の図、記号、駅名標等から採色した近似色を含む。表には基本色を掲載。区間ごとの色はアプリの「路線色の出典」を参照。出典がないものは仮色。|
+|旅客案内の名称・運行区間|540 / 608 系統|事業者の駅一覧、路線図、時刻表等と名称・主な区間を突き合わせた。種別別停車駅、臨時列車、全列車の直通先までは対象外。|
+|区間・名称を要確認|68 系統|営業上の区分と案内系統が異なる箇所、移転や廃止などの時点差、区間を確定できない箇所。下表に理由を記載。|
+|色の出典あり|543 / 608 系統|各社の図、記号、駅名標等から採色した近似色を含む。表には基本色を掲載。区間ごとの色はアプリの「路線色の出典」を参照。出典がないものは仮色。|
 |駅番号あり|5219 / 9043 駅グループ|所属系統のうち、少なくとも1つの番号を収録。番号制度のない駅と未確認駅を含む総数。|
 |駅別リンクあり|8399 / 9043 駅グループ|個別の駅情報、駅別時刻表、構内図、駅一覧内の該当箇所など。会社の路線案内だけの場合は除外。|
 
@@ -93,7 +93,8 @@
 |関東鉄道|竜ヶ崎線|照合済|0/3|3/3|[#161795](<https://www.kantetsu.co.jp/cms/wp-content/themes/kr/style.css?ver=7.2>)|[案内](<https://www.kantetsu.co.jp/train/routemap>)||
 |紀州鉄道|紀州鉄道線|照合済|0/5|0/5|仮色|[案内](<https://kitetsu.jp/cms/wp-content/uploads/%E6%99%82%E5%88%BB%E8%A1%A820260314.pdf>) [2](<https://kitetsu.jp/company/>)||
 |京王電鉄|井の頭線|照合済|17/17|17/17|[#004385](<https://www.keio.co.jp/train/station/>)|[案内](<https://www.keio.co.jp/train/station/>)||
-|京王電鉄|京王線|要確認|34/34|34/34|[#c60076](<https://www.keio.co.jp/train/station/>)|[案内](<https://www.keio.co.jp/train/station/>) [2](<https://www.keio.co.jp/assets/pdf/train/station/rosenzu_sp.pdf>)|初台・幡ヶ谷は京王新線の駅。現データは京王線にまとめて収録。|
+|京王電鉄|京王新線|照合済|4/4|4/4|[#c60076](<https://www.keio.co.jp/train/station/>)|[案内](<https://www.keio.co.jp/train/station/>) [2](<https://www.keio.co.jp/assets/pdf/train/station/rosenzu_sp.pdf>)|原典名 京王線　新宿〜笹塚間の初台・幡ヶ谷は京王新線のみ停車。|
+|京王電鉄|京王線|照合済|32/32|32/32|[#c60076](<https://www.keio.co.jp/train/station/>)|[案内](<https://www.keio.co.jp/train/station/>) [2](<https://www.keio.co.jp/assets/pdf/train/station/rosenzu_sp.pdf>)|新宿〜笹塚間の初台・幡ヶ谷は京王新線のみ停車。|
 |京王電鉄|競馬場線|照合済|2/2|2/2|[#c60076](<https://www.keio.co.jp/train/station/>)|[案内](<https://www.keio.co.jp/train/station/>)||
 |京王電鉄|高尾線|照合済|7/7|7/7|[#c60076](<https://www.keio.co.jp/train/station/>)|[案内](<https://www.keio.co.jp/train/station/>)||
 |京王電鉄|相模原線|照合済|12/12|12/12|[#c60076](<https://www.keio.co.jp/train/station/>)|[案内](<https://www.keio.co.jp/train/station/>)||
@@ -407,8 +408,9 @@
 |東海旅客鉄道|太多線|照合済|8/8|8/8|[#c8ba45](<https://railway.jr-central.co.jp/route-map/_pdf/numbering.pdf>)|[案内](<https://railway.jr-central.co.jp/time-schedule/search/>) [2](<https://railway.jr-central.co.jp/common/_api/time-schedule/list_line_station.json>) [3](<https://railway.jr-central.co.jp/station-guide/>) [4](<https://railway.jr-central.co.jp/route-map/_pdf/numbering.pdf>)||
 |東海旅客鉄道|中央線|照合済|23/40|40/40|[#327198](<https://railway.jr-central.co.jp/route-map/_pdf/numbering.pdf>)|[案内](<https://railway.jr-central.co.jp/time-schedule/search/>) [2](<https://railway.jr-central.co.jp/common/_api/time-schedule/list_line_station.json>) [3](<https://railway.jr-central.co.jp/station-guide/>) [4](<https://railway.jr-central.co.jp/route-map/_pdf/numbering.pdf>)||
 |東海旅客鉄道|東海道新幹線|照合済|0/17|17/17|[#084ea2](<https://railway.jr-central.co.jp/route-map/_pdf/numbering.pdf>)|[案内](<https://railway.jr-central.co.jp/time-schedule/search/>) [2](<https://railway.jr-central.co.jp/common/_api/time-schedule/list_line_station.json>) [3](<https://railway.jr-central.co.jp/station-guide/>)||
-|東海旅客鉄道|東海道線|照合済|84/86|86/86|[#f47920](<https://railway.jr-central.co.jp/route-map/_pdf/numbering.pdf>)|[案内](<https://railway.jr-central.co.jp/time-schedule/search/>) [2](<https://railway.jr-central.co.jp/common/_api/time-schedule/list_line_station.json>) [3](<https://railway.jr-central.co.jp/station-guide/>) [4](<https://railway.jr-central.co.jp/route-map/_pdf/numbering.pdf>)||
+|東海旅客鉄道|東海道線|照合済|84/84|84/84|[#f47920](<https://railway.jr-central.co.jp/route-map/_pdf/numbering.pdf>)|[案内](<https://railway.jr-central.co.jp/time-schedule/search/>) [2](<https://railway.jr-central.co.jp/common/_api/time-schedule/list_line_station.json>) [3](<https://railway.jr-central.co.jp/station-guide/>) [4](<https://railway.jr-central.co.jp/route-map/_pdf/numbering.pdf>)||
 |東海旅客鉄道|飯田線|照合済|6/94|94/94|[#6fa3d7](<https://railway.jr-central.co.jp/route-map/_pdf/numbering.pdf>)|[案内](<https://railway.jr-central.co.jp/time-schedule/search/>) [2](<https://railway.jr-central.co.jp/common/_api/time-schedule/list_line_station.json>) [3](<https://railway.jr-central.co.jp/station-guide/>) [4](<https://railway.jr-central.co.jp/route-map/_pdf/numbering.pdf>)||
+|東海旅客鉄道|美濃赤坂線|照合済|0/3|3/3|[#f47920](<https://railway.jr-central.co.jp/route-map/_pdf/numbering.pdf>)|[案内](<https://railway.jr-central.co.jp/time-schedule/search/>) [2](<https://railway.jr-central.co.jp/common/_api/time-schedule/list_line_station.json>) [3](<https://railway.jr-central.co.jp/station-guide/>) [4](<https://railway.jr-central.co.jp/route-map/_pdf/numbering.pdf>)|原典名 東海道本線|
 |東海旅客鉄道|武豊線|照合済|10/10|10/10|[#8c5a38](<https://railway.jr-central.co.jp/route-map/_pdf/numbering.pdf>)|[案内](<https://railway.jr-central.co.jp/time-schedule/search/>) [2](<https://railway.jr-central.co.jp/common/_api/time-schedule/list_line_station.json>) [3](<https://railway.jr-central.co.jp/station-guide/>) [4](<https://railway.jr-central.co.jp/route-map/_pdf/numbering.pdf>)||
 |東海旅客鉄道|名松線|照合済|0/15|15/15|[#58595b](<https://railway.jr-central.co.jp/route-map/_pdf/numbering.pdf>)|[案内](<https://railway.jr-central.co.jp/time-schedule/search/>) [2](<https://railway.jr-central.co.jp/common/_api/time-schedule/list_line_station.json>) [3](<https://railway.jr-central.co.jp/station-guide/>)||
 |東急電鉄|こどもの国線|照合済|3/3|3/3|[#0071be](<https://www.tokyu.co.jp/railway/map/>)|[案内](<https://www.tokyu.co.jp/railway/map/>) [2](<https://www.tokyu.co.jp/railway/map/pdf/rosen-japanese.pdf>)||
@@ -466,7 +468,9 @@
 |東日本旅客鉄道|小海線|照合済|0/31|31/31|[#319041](<https://www.jreast.co.jp/map/img/top/map_shinetsu.png>)|[案内](<https://timetables.jreast.co.jp/cgi-bin/st_search.cgi?50on=&rosen=27&token=>)||
 |東日本旅客鉄道|上越新幹線|要確認|0/10|10/10|[#388944](<https://www.jreast.co.jp/map/img/top/map_kanto.png>)|[案内](<https://timetables.jreast.co.jp/cgi-bin/st_search.cgi?50on=&rosen=74&token=>)|公式の上越新幹線時刻表に東京〜大宮、ガーラ湯沢を掲載。収録は大宮〜新潟。|
 |東日本旅客鉄道|上越線|要確認|0/36|36/36|[#00a7e3](<https://www.jreast.co.jp/map/img/top/map_kanto.png>)|[案内](<https://timetables.jreast.co.jp/cgi-bin/st_search.cgi?50on=&rosen=32&token=>) [2](<https://timetables.jreast.co.jp/cgi-bin/st_search.cgi?50on=&rosen=74&token=>)|越後湯沢〜ガーラ湯沢は公式時刻表では上越新幹線に掲載。|
-|東日本旅客鉄道|常磐線|照合済|18/80|80/80|[#007ac1](<https://www.jreast.co.jp/map/pdf/map_tokyo.pdf>)|[案内](<https://timetables.jreast.co.jp/cgi-bin/st_search.cgi?50on=&rosen=34&token=>) [2](<https://www.jreast.co.jp/map/pdf/map_tokyo.pdf>) [3](<https://www.jreast.co.jp/press/2016/20160402.pdf>)||
+|東日本旅客鉄道|常磐線|照合済|0/63|63/63|[#007ac1](<https://www.jreast.co.jp/map/pdf/map_tokyo.pdf>)|[案内](<https://timetables.jreast.co.jp/cgi-bin/st_search.cgi?50on=&rosen=34&token=>) [2](<https://www.jreast.co.jp/map/pdf/map_tokyo.pdf>) [3](<https://www.jreast.co.jp/press/2016/20160402.pdf>)||
+|東日本旅客鉄道|常磐線快速|照合済|10/10|10/10|[#00c18a](<https://www.jreast.co.jp/map/pdf/map_tokyo.pdf>)|[案内](<https://timetables.jreast.co.jp/cgi-bin/st_search.cgi?50on=&rosen=34&token=>) [2](<https://www.jreast.co.jp/map/pdf/map_tokyo.pdf>) [3](<https://www.jreast.co.jp/press/2016/20160402.pdf>)|原典名 常磐線|
+|東日本旅客鉄道|常磐線各駅停車|照合済|14/14|14/14|[#a8a49e](<https://www.jreast.co.jp/map/pdf/map_tokyo.pdf>)|[案内](<https://timetables.jreast.co.jp/cgi-bin/st_search.cgi?50on=&rosen=34&token=>) [2](<https://www.jreast.co.jp/map/pdf/map_tokyo.pdf>) [3](<https://www.jreast.co.jp/press/2016/20160402.pdf>)|原典名 常磐線|
 |東日本旅客鉄道|信越本線|照合済|0/55|55/55|[#00a7e3](<https://www.jreast.co.jp/map/img/top/map_shinetsu.png>)|[案内](<https://timetables.jreast.co.jp/cgi-bin/st_search.cgi?50on=&rosen=35&token=>)|原典名 信越線|
 |東日本旅客鉄道|水郡線|照合済|0/45|45/45|[#378640](<https://www.jreast.co.jp/map/pdf/minamitohoku.pdf>)|[案内](<https://timetables.jreast.co.jp/cgi-bin/st_search.cgi?50on=&rosen=36&token=>)||
 |東日本旅客鉄道|水戸線|照合済|0/16|16/16|[#007ac1](<https://www.jreast.co.jp/map/pdf/map_tokyo.pdf>)|[案内](<https://timetables.jreast.co.jp/cgi-bin/st_search.cgi?50on=&rosen=62&token=>)||
